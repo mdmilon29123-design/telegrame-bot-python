@@ -1,22 +1,31 @@
 """
 ╔══════════════════════════════════════════════════════════════════╗
+║                                                                  ║
+║   ██╗   ██╗██████╗  ██████╗  ██████╗  ██████╗  ██████╗  ██████╗  ║
+║   ██║   ██║╚════██╗██╔═████╗██╔═████╗██╔═████╗██╔═████╗██╔═████╗ ║
+║   ██║   ██║ █████╔╝██║██╔██║██║██╔██║██║██╔██║██║██╔██║██║██╔██║ ║
+║   ╚██╗ ██╔╝ ╚═══██╗████╔╝██║████╔╝██║████╔╝██║████╔╝██║████╔╝██║ ║
+║    ╚████╔╝ ██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝ ║
+║     ╚═══╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ║
+║                                                                  ║
 ║   FIREBASE + TELEGRAM AUTOMATION — ULTIMATE POWER EDITION        ║
-║   Version: 10000.0.0 FINAL                                       ║
+║   Version: 2000000.0.0 FINAL                                     ║
 ║   Bot: @maria_Khondokar_2_bot                                    ║
 ║                                                                  ║
 ║   ▸ Real Firebase Auth user creation (Admin SDK)                 ║
 ║   ▸ Email domain: @ctm.com                                       ║
-║   ▸ Daily Firebase limit (per user)                              ║
+║   ▸ Daily Firebase limit (10/day per user)                       ║
 ║   ▸ Referral link system                                         ║
-║   ▸ Admin global stats                                           ║
+║   ▸ Admin global stats (uptime, users, activity)                 ║
 ║   ▸ Real-time second-by-second progress                          ║
 ║   ▸ Live Firebase status monitor                                 ║
 ║   ▸ Auto-retry + full error mapping                              ║
-║   ▸ google-services.json + Service Account JSON auto-detect      ║
+║   ▸ Direct JSON upload (google-services + service-account)       ║
 ║   ▸ Per-user isolated configs                                    ║
 ║   ▸ Encrypted secrets (Fernet) + audit logs                      ║
 ║                                                                  ║
-║   Authorized-use only.                                           ║
+║   Authorized-use only. Never bypasses auth.                      ║
+║   No credential harvesting. No third-party mass signup.          ║
 ╚══════════════════════════════════════════════════════════════════╝
 """
 
@@ -77,14 +86,14 @@ AUTHORIZED_USERS = {
 
 ALLOW_ALL_USERS = os.getenv("ALLOW_ALL_USERS", "true").lower() == "true"
 
-# Admin & email
 ADMIN_IDS = {
     int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()
 }
+
 EMAIL_DOMAIN = os.getenv("EMAIL_DOMAIN", "ctm.com").strip().lower()
 DAILY_FIREBASE_LIMIT = int(os.getenv("DAILY_FIREBASE_LIMIT", "10"))
 BOT_START_TIME = time.time()
-BOT_VERSION = "10000.0.0"
+BOT_VERSION = "2000000.0.0"
 BOT_USERNAME = "maria_Khondokar_2_bot"
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data")).resolve()
@@ -574,7 +583,6 @@ class FirebaseClient:
 
     def create_auth_user(self, email: str, password: str,
                          display_name: str, phone: str = "") -> tuple[bool, str, str]:
-        """Create a REAL Firebase Authentication user via Admin SDK."""
         if not self.app:
             return False, "", "Firebase not connected"
         try:
@@ -817,7 +825,6 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     u = update.effective_user
 
-    # Referral: /start ref_XXXXXXXX
     referred_by = None
     args = ctx.args
     if args and args[0].startswith("ref_"):
@@ -1193,7 +1200,6 @@ async def cmd_realfirebase(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await _run_real_firebase_creation(update, ctx, int(args[0]))
 
 async def cb_real_fb_direct(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """'🔥 Real Firebase' menu button."""
     if not await guard(update, ctx): return
     uid = update.effective_user.id
 
@@ -1232,7 +1238,6 @@ async def _run_real_firebase_creation(
     user = update.effective_user
     chat_id = update.effective_chat.id
 
-    # ---- Daily limit check ----
     remaining = remaining_today(user.id)
     if remaining <= 0:
         await ctx.bot.send_message(
@@ -1559,9 +1564,12 @@ async def cb_fb_setup(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         ctx.user_data["_fb_mode"] = "upload_gs"
         await q.edit_message_text(
             "📦 *Upload google-services.json*\n\n"
-            "⚠️ এটা দিয়ে শুধু basic config save হবে। Real read/write-এর "
-            "জন্য Service Account JSON লাগবে।\n\n"
-            "তবুও চাইলে ফাইলটা পাঠাও।",
+            "⚠️ *সতর্কতা:* google-services.json-এ শুধু mobile SDK config "
+            "থাকে — Admin SDK credentials (private_key) থাকে না।\n\n"
+            "এটা দিয়ে শুধু basic project info save হবে। Real read/write/"
+            "Firebase user creation-এর জন্য *Service Account JSON* লাগবে।\n\n"
+            "তবুও চাইলে ফাইলটা এখন এখানে পাঠাও (attachment হিসেবে):\n\n"
+            "_(or /cancel)_",
             parse_mode=ParseMode.MARKDOWN,
         )
         return FB_SERVICE_ACCOUNT
@@ -1622,17 +1630,31 @@ async def fb_storage(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parse_mode=ParseMode.MARKDOWN)
     return FB_SERVICE_ACCOUNT
 
-async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    mode = ctx.user_data.get("_fb_mode", "manual")
 
+async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Handle Service Account JSON OR google-services.json upload."""
+    mode = ctx.user_data.get("_fb_mode", "manual")
+    log.info("fb_service called — mode=%s, has_doc=%s",
+             mode, bool(update.message.document))
+
+    # ---------- read file/text ----------
     doc = update.message.document
     if doc:
         try:
+            if doc.file_size and doc.file_size > 1_048_576:
+                await update.message.reply_text(
+                    "⚠️ File too large (max 1 MB). Send again or /cancel.")
+                return FB_SERVICE_ACCOUNT
             f = await doc.get_file()
-            content = (await f.download_as_bytearray()).decode(
-                "utf-8", errors="replace")
+            raw = await f.download_as_bytearray()
+            content = bytes(raw).decode("utf-8", errors="replace")
+            log.info("File received: %s (%d bytes)",
+                     doc.file_name, len(content))
         except Exception as e:
-            await update.message.reply_text(f"⚠️ Could not read file: {e}")
+            log.exception("file read failed")
+            await update.message.reply_text(
+                f"⚠️ Could not read file: {e.__class__.__name__}\n"
+                "Send again or /cancel.")
             return FB_SERVICE_ACCOUNT
     else:
         content = (update.message.text or "").strip()
@@ -1640,101 +1662,143 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if content.lower() == "/skip":
         return await fb_service_skip(update, ctx)
 
+    # ---------- parse JSON ----------
     try:
         parsed = json.loads(content)
-    except json.JSONDecodeError:
-        await update.message.reply_text("⚠️ Invalid JSON. Try again.")
+    except json.JSONDecodeError as e:
+        await update.message.reply_text(
+            f"⚠️ *Invalid JSON*\n"
+            f"Error: `{e.msg}` at line {e.lineno}\n\n"
+            "Send the file again, or /cancel.",
+            parse_mode=ParseMode.MARKDOWN)
         return FB_SERVICE_ACCOUNT
 
     if not isinstance(parsed, dict):
-        await update.message.reply_text("⚠️ JSON root is not object.")
+        await update.message.reply_text(
+            "⚠️ JSON root must be an object. Send again or /cancel.")
         return FB_SERVICE_ACCOUNT
 
-    # Service Account
+    # ============================================================
+    # SERVICE ACCOUNT JSON (Admin SDK)
+    # ============================================================
     if parsed.get("type") == "service_account":
         project_id = parsed.get("project_id")
         if not project_id:
-            await update.message.reply_text("⚠️ Missing project_id. /cancel.")
+            await update.message.reply_text(
+                "⚠️ Missing `project_id`. Send again or /cancel.")
             return FB_SERVICE_ACCOUNT
         if not parsed.get("private_key"):
-            await update.message.reply_text("⚠️ Missing private_key. /cancel.")
+            await update.message.reply_text(
+                "⚠️ Missing `private_key`. Send again or /cancel.")
             return FB_SERVICE_ACCOUNT
 
         ctx.user_data.setdefault("fb", {})
         ctx.user_data["fb"]["service_account_json"] = content
         ctx.user_data["fb"]["project_id"] = project_id
+        if not ctx.user_data["fb"].get("api_key"):
+            ctx.user_data["fb"]["api_key"] = parsed.get("private_key_id", "")
 
-        if mode in ("upload_direct", "upload_gs"):
-            fb = ctx.user_data["fb"]
-            fb.setdefault("auth_domain", f"{project_id}.firebaseapp.com")
-            fb.setdefault("storage_bucket", f"{project_id}.firebasestorage.app")
-            fb.setdefault("database_url", f"https://{project_id}-default-rtdb.firebaseio.com")
+        fb = ctx.user_data["fb"]
+        fb.setdefault("auth_domain", f"{project_id}.firebaseapp.com")
+        fb.setdefault("storage_bucket", f"{project_id}.firebasestorage.app")
+        if not fb.get("database_url"):
+            fb["database_url"] = f"https://{project_id}-default-rtdb.firebaseio.com"
+
+        try:
             save_firebase_config(update.effective_user.id, fb)
             audit(update.effective_user.id, "firebase_config_saved",
-                  f"project={project_id} kind=service_account (direct)")
-            ctx.user_data.pop("fb", None)
-            ctx.user_data.pop("_fb_state", None)
-            ctx.user_data.pop("_fb_mode", None)
+                  f"project={project_id} kind=service_account mode={mode}")
+        except Exception as e:
+            log.exception("save config failed")
             await update.message.reply_text(
-                f"✅ *Service Account JSON accepted!*\n\n"
-                f"• Project: `{project_id}`\n"
-                "• Config encrypted & saved\n\n"
-                "`/audit` দিয়ে test করো।",
-                parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
-            return ConversationHandler.END
-        else:
-            save_firebase_config(update.effective_user.id, ctx.user_data["fb"])
-            audit(update.effective_user.id, "firebase_config_saved",
-                  f"project={project_id} kind=service_account")
-            ctx.user_data.pop("fb", None)
-            ctx.user_data.pop("_fb_state", None)
-            ctx.user_data.pop("_fb_mode", None)
-            await update.message.reply_text(
-                "✅ Firebase configuration saved. /audit দিয়ে verify করো।",
-                parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
-            return ConversationHandler.END
-
-    # google-services.json
-    elif "project_info" in parsed and "client" in parsed:
-        pi = parsed.get("project_info", {})
-        project_id = pi.get("project_id")
-        if not project_id:
-            await update.message.reply_text("⚠️ Missing project_id. /cancel.")
+                f"❌ Failed to save config: {e.__class__.__name__}")
             return FB_SERVICE_ACCOUNT
 
-        ctx.user_data.setdefault("fb", {})
-        ctx.user_data["fb"]["project_id"] = project_id
-        ctx.user_data["fb"]["database_url"] = pi.get("firebase_url", "")
-        ctx.user_data["fb"]["storage_bucket"] = pi.get("storage_bucket", "")
-        ctx.user_data["fb"]["auth_domain"] = f"{project_id}.firebaseapp.com"
-        clients = parsed.get("client", [])
-        if clients:
-            keys = clients[0].get("api_key", [])
-            if keys:
-                ctx.user_data["fb"]["api_key"] = keys[0].get("current_key", "")
-        ctx.user_data["fb"]["service_account_json"] = ""
-
-        save_firebase_config(update.effective_user.id, ctx.user_data["fb"])
-        audit(update.effective_user.id, "firebase_config_saved",
-              f"project={project_id} kind=google_services")
         ctx.user_data.pop("fb", None)
         ctx.user_data.pop("_fb_state", None)
         ctx.user_data.pop("_fb_mode", None)
 
         await update.message.reply_text(
-            "📱 *google-services.json saved*\n\n"
-            f"• Project: `{project_id}`\n\n"
-            "⚠️ Real read/write-এর জন্য Service Account JSON লাগবে।\n"
-            "আবার /firebase দিয়ে *📎 Upload Service Account JSON* দাও।",
-            parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
+            f"✅ *Service Account JSON accepted!*\n\n"
+            f"• Project: `{project_id}`\n"
+            f"• Auth Domain: `{fb['auth_domain']}`\n"
+            f"• Storage: `{fb['storage_bucket']}`\n"
+            f"• RTDB URL: `{fb['database_url']}`\n"
+            f"• Encrypted & saved ✅\n\n"
+            "এখন `/audit` অথবা 🔍 Security Audit দাও — connection test হবে।",
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=MAIN_MENU,
+        )
         return ConversationHandler.END
 
-    else:
+    # ============================================================
+    # GOOGLE-SERVICES.JSON (mobile SDK)
+    # ============================================================
+    elif "project_info" in parsed and "client" in parsed:
+        pi = parsed.get("project_info", {})
+        project_id = pi.get("project_id")
+        if not project_id:
+            await update.message.reply_text(
+                "⚠️ google-services.json missing `project_id`. /cancel.")
+            return FB_SERVICE_ACCOUNT
+
+        ctx.user_data.setdefault("fb", {})
+        fb = ctx.user_data["fb"]
+        fb["project_id"] = project_id
+        fb["database_url"] = pi.get("firebase_url", "")
+        fb["storage_bucket"] = pi.get("storage_bucket", "")
+        fb["auth_domain"] = f"{project_id}.firebaseapp.com"
+
+        clients = parsed.get("client", [])
+        if clients:
+            keys = clients[0].get("api_key", [])
+            if keys:
+                fb["api_key"] = keys[0].get("current_key", "")
+
+        fb["service_account_json"] = ""
+
+        try:
+            save_firebase_config(update.effective_user.id, fb)
+            audit(update.effective_user.id, "firebase_config_saved",
+                  f"project={project_id} kind=google_services mode={mode}")
+        except Exception as e:
+            log.exception("save config failed")
+            await update.message.reply_text(
+                f"❌ Failed to save config: {e.__class__.__name__}")
+            return FB_SERVICE_ACCOUNT
+
+        ctx.user_data.pop("fb", None)
+        ctx.user_data.pop("_fb_state", None)
+        ctx.user_data.pop("_fb_mode", None)
+
         await update.message.reply_text(
-            "⚠️ Unrecognized JSON.\n\n"
-            "Expected:\n"
-            "• Service Account JSON — `\"type\": \"service_account\"`\n"
-            "• google-services.json — `project_info` + `client`")
+            f"📱 *google-services.json saved*\n\n"
+            f"• Project: `{project_id}`\n"
+            f"• RTDB URL: `{pi.get('firebase_url', '-')}`\n"
+            f"• Storage: `{pi.get('storage_bucket', '-')}`\n"
+            f"• API Key: `{mask(fb.get('api_key',''))}`\n\n"
+            "⚠️ *Real read/write-এর জন্য Service Account JSON লাগবে।*\n\n"
+            "এখন /firebase দিয়ে → *📎 Upload Service Account JSON* চাপো "
+            "এবং Firebase Console → ⚙️ Project Settings → Service accounts "
+            "→ *Generate new private key* থেকে download করা `.json` ফাইলটা পাঠাও।",
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=MAIN_MENU,
+        )
+        return ConversationHandler.END
+
+    # ============================================================
+    # UNKNOWN JSON
+    # ============================================================
+    else:
+        detected_type = parsed.get("type", "unknown")
+        await update.message.reply_text(
+            f"⚠️ *Unrecognized JSON format*\n\n"
+            f"Detected type: `{detected_type}`\n\n"
+            "*Expected:*\n"
+            "• *Service Account JSON* — `\"type\": \"service_account\"`\n"
+            "• *google-services.json* — has `project_info` + `client`\n\n"
+            "Send again or /cancel.",
+            parse_mode=ParseMode.MARKDOWN)
         return FB_SERVICE_ACCOUNT
 
 
@@ -1778,6 +1842,7 @@ async def fb_service_skip(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int
                                         reply_markup=MAIN_MENU)
         ctx.user_data.pop("fb", None)
         ctx.user_data.pop("_fb_state", None)
+        ctx.user_data.pop("_fb_mode", None)
         return ConversationHandler.END
     fb["service_account_json"] = ""
     save_firebase_config(update.effective_user.id, fb)
@@ -1785,6 +1850,7 @@ async def fb_service_skip(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int
           f"project={fb.get('project_id','?')} (no service account)")
     ctx.user_data.pop("fb", None)
     ctx.user_data.pop("_fb_state", None)
+    ctx.user_data.pop("_fb_mode", None)
     await update.message.reply_text(
         "⚠️ Web config saved — but *Service Account JSON required* for "
         "real work. /firebase দিয়ে আবার দাও।",
