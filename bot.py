@@ -29,7 +29,7 @@ from typing import Optional, List, Dict
 # ============================================================
 
 BOT_TOKEN = "8820545673:AAHdLBxWuQP1qOcM0TO14Bwzi8oHZxUfKxA"        # ← BotFather থেকে পাওয়া token
-ADMIN_IDS = [7095102499,6320178048]                  # ← আপনার Telegram numeric ID
+ADMIN_IDS = [7095102499, 6320178048]                  # ← আপনার Telegram numeric ID
 
 # ============================================================
 
