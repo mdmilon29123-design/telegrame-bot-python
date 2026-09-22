@@ -1,31 +1,20 @@
 """
 ╔══════════════════════════════════════════════════════════════════╗
-║                                                                  ║
-║   ██╗   ██╗██████╗  ██████╗  ██████╗  ██████╗  ██████╗  ██████╗  ║
-║   ██║   ██║╚════██╗██╔═████╗██╔═████╗██╔═████╗██╔═████╗██╔═████╗ ║
-║   ██║   ██║ █████╔╝██║██╔██║██║██╔██║██║██╔██║██║██╔██║██║██╔██║ ║
-║   ╚██╗ ██╔╝ ╚═══██╗████╔╝██║████╔╝██║████╔╝██║████╔╝██║████╔╝██║ ║
-║    ╚████╔╝ ██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝╚██████╔╝ ║
-║     ╚═══╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ╚═════╝  ║
-║                                                                  ║
 ║   FIREBASE + TELEGRAM AUTOMATION — ULTIMATE POWER EDITION        ║
-║   Version: 2000000.0.0 FINAL                                     ║
+║   Version: 2000000.0.0 COMPLETE FIXED                            ║
 ║   Bot: @maria_Khondokar_2_bot                                    ║
 ║                                                                  ║
 ║   ▸ Real Firebase Auth user creation (Admin SDK)                 ║
 ║   ▸ Email domain: @ctm.com                                       ║
 ║   ▸ Daily Firebase limit (10/day per user)                       ║
 ║   ▸ Referral link system                                         ║
-║   ▸ Admin global stats (uptime, users, activity)                 ║
-║   ▸ Real-time second-by-second progress                          ║
+║   ▸ Admin global stats                                           ║
+║   ▸ Real-time progress bar                                       ║
 ║   ▸ Live Firebase status monitor                                 ║
 ║   ▸ Auto-retry + full error mapping                              ║
 ║   ▸ Direct JSON upload (google-services + service-account)       ║
 ║   ▸ Per-user isolated configs                                    ║
 ║   ▸ Encrypted secrets (Fernet) + audit logs                      ║
-║                                                                  ║
-║   Authorized-use only. Never bypasses auth.                      ║
-║   No credential harvesting. No third-party mass signup.          ║
 ╚══════════════════════════════════════════════════════════════════╝
 """
 
@@ -56,7 +45,7 @@ from telegram import (
     Update, InlineKeyboardButton, InlineKeyboardMarkup,
     ReplyKeyboardMarkup, KeyboardButton,
 )
-from telegram.constants import ParseMode, ChatAction
+from telegram.constants import ParseMode
 from telegram.error import TelegramError, InvalidToken as TgInvalidToken
 from telegram.ext import (
     Application, ApplicationBuilder, CallbackQueryHandler, CommandHandler,
@@ -130,7 +119,7 @@ log = logging.getLogger("powerbot")
 
 
 # ═══════════════════════════════════════════════════════════════════
-# SECTION 3 — SECURITY / CRYPTO / RATE-LIMIT
+# SECTION 3 — SECURITY
 # ═══════════════════════════════════════════════════════════════════
 
 def _load_or_create_key() -> bytes:
@@ -163,7 +152,7 @@ def is_authorized(uid: int) -> bool:
         return True
     return uid in AUTHORIZED_USERS
 
-_rate: dict[int, deque[float]] = {}
+_rate: dict[int, deque] = {}
 def rate_limited(uid: int) -> bool:
     now = time.time()
     dq = _rate.setdefault(uid, deque())
@@ -206,16 +195,13 @@ def init_db() -> None:
         );
         CREATE TABLE IF NOT EXISTS users (
             user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            first_name TEXT,
+            username TEXT, first_name TEXT,
             referred_by INTEGER,
             referral_code TEXT UNIQUE,
-            joined_at TEXT,
-            last_seen TEXT
+            joined_at TEXT, last_seen TEXT
         );
         CREATE TABLE IF NOT EXISTS daily_limits (
-            user_id INTEGER,
-            date TEXT,
+            user_id INTEGER, date TEXT,
             firebase_created INTEGER DEFAULT 0,
             PRIMARY KEY (user_id, date)
         );
@@ -277,11 +263,6 @@ def ensure_user(uid: int, username: str = "", first_name: str = "",
                  now, uid))
         row = c.execute("SELECT * FROM users WHERE user_id=?", (uid,)).fetchone()
     return dict(row)
-
-def get_user(uid: int) -> Optional[dict]:
-    with db_conn() as c:
-        r = c.execute("SELECT * FROM users WHERE user_id=?", (uid,)).fetchone()
-    return dict(r) if r else None
 
 def get_referral_count(uid: int) -> int:
     with db_conn() as c:
@@ -351,12 +332,9 @@ def get_global_stats() -> dict:
         ).fetchone()[0]
         total_audit = c.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
     return {
-        "total_users": total_users,
-        "active_24h": active_24h,
-        "active_1h": active_1h,
-        "total_accounts": total_accounts,
-        "total_firebase": total_firebase,
-        "total_audit": total_audit,
+        "total_users": total_users, "active_24h": active_24h,
+        "active_1h": active_1h, "total_accounts": total_accounts,
+        "total_firebase": total_firebase, "total_audit": total_audit,
     }
 
 
@@ -364,25 +342,25 @@ def get_global_stats() -> dict:
 # SECTION 6 — FIREBASE ERROR MAPPER
 # ═══════════════════════════════════════════════════════════════════
 
-FIREBASE_ERROR_MAP: dict[str, tuple[str, str]] = {
-    "INVALID_ARGUMENT":     ("❌ FIREBASE INVALID ARGUMENT",     "The request contains invalid parameters."),
-    "FAILED_PRECONDITION":  ("⚠️ FIREBASE FAILED PRECONDITION",   "Firebase is not in the required state."),
-    "OUT_OF_RANGE":         ("❌ FIREBASE OUT OF RANGE",          "The operation exceeds a limit."),
-    "UNAUTHENTICATED":      ("🔐 AUTHENTICATION REQUIRED",        "Authorized credentials required."),
-    "PERMISSION_DENIED":    ("⚠️ FIREBASE PERMISSION DENIED",     "Current authorized credentials cannot perform this operation."),
-    "NOT_FOUND":            ("❌ FIREBASE NOT FOUND",             "The requested resource was not found."),
-    "ALREADY_EXISTS":       ("⚠️ FIREBASE ALREADY EXISTS",        "Resource already exists."),
-    "ABORTED":              ("⚠️ FIREBASE ABORTED",               "Concurrency conflict — retry."),
-    "RESOURCE_EXHAUSTED":   ("⚠️ FIREBASE RATE LIMIT",            "Quota/rate-limit exceeded."),
-    "CANCELLED":            ("⚠️ FIREBASE REQUEST CANCELLED",     "Request was cancelled."),
-    "DATA_LOSS":            ("❌ FIREBASE DATA LOSS",             "Unrecoverable data loss or corruption."),
-    "UNKNOWN":              ("❌ FIREBASE UNKNOWN ERROR",         "Server returned an unknown error."),
-    "INTERNAL":             ("❌ FIREBASE INTERNAL ERROR",        "Firebase internal server error."),
-    "UNAVAILABLE":          ("🟠 FIREBASE UNAVAILABLE",           "Service temporarily unavailable."),
-    "DEADLINE_EXCEEDED":    ("🟠 FIREBASE TIMEOUT",               "The Firebase server did not respond within the timeout period."),
+FIREBASE_ERROR_MAP = {
+    "INVALID_ARGUMENT":     ("❌ FIREBASE INVALID ARGUMENT", "The request contains invalid parameters."),
+    "FAILED_PRECONDITION":  ("⚠️ FIREBASE FAILED PRECONDITION", "Firebase is not in the required state."),
+    "OUT_OF_RANGE":         ("❌ FIREBASE OUT OF RANGE", "The operation exceeds a limit."),
+    "UNAUTHENTICATED":      ("🔐 AUTHENTICATION REQUIRED", "Authorized credentials required."),
+    "PERMISSION_DENIED":    ("⚠️ FIREBASE PERMISSION DENIED", "Current authorized credentials cannot perform this operation."),
+    "NOT_FOUND":            ("❌ FIREBASE NOT FOUND", "The requested resource was not found."),
+    "ALREADY_EXISTS":       ("⚠️ FIREBASE ALREADY EXISTS", "Resource already exists."),
+    "ABORTED":              ("⚠️ FIREBASE ABORTED", "Concurrency conflict — retry."),
+    "RESOURCE_EXHAUSTED":   ("⚠️ FIREBASE RATE LIMIT", "Quota/rate-limit exceeded."),
+    "CANCELLED":            ("⚠️ FIREBASE REQUEST CANCELLED", "Request was cancelled."),
+    "DATA_LOSS":            ("❌ FIREBASE DATA LOSS", "Unrecoverable data loss."),
+    "UNKNOWN":              ("❌ FIREBASE UNKNOWN ERROR", "Server returned an unknown error."),
+    "INTERNAL":             ("❌ FIREBASE INTERNAL ERROR", "Firebase internal server error."),
+    "UNAVAILABLE":          ("🟠 FIREBASE UNAVAILABLE", "Service temporarily unavailable."),
+    "DEADLINE_EXCEEDED":    ("🟠 FIREBASE TIMEOUT", "The Firebase server did not respond within the timeout period."),
 }
 
-def friendly_firebase_error(exc: Exception) -> tuple[str, str]:
+def friendly_firebase_error(exc: Exception) -> tuple:
     name = exc.__class__.__name__
     text = str(exc)
     up = text.upper()
@@ -396,17 +374,13 @@ def friendly_firebase_error(exc: Exception) -> tuple[str, str]:
     if "connection" in low or "unreachable" in low or "refused" in low:
         return ("🔴 FIREBASE OFFLINE", "Connection to Firebase failed.")
     if "invalid" in low and "json" in low:
-        return ("❌ FIREBASE CONFIGURATION ERROR",
-                "Service account JSON is invalid.")
+        return ("❌ FIREBASE CONFIGURATION ERROR", "Service account JSON is invalid.")
     if "project" in low and ("id" in low or "not found" in low):
-        return ("❌ FIREBASE INVALID PROJECT ID",
-                "The project ID does not exist or is misspelled.")
+        return ("❌ FIREBASE INVALID PROJECT ID", "The project ID is invalid.")
     if "permission" in low or "403" in low:
-        return ("⚠️ FIREBASE PERMISSION DENIED",
-                "The current authorized credentials do not have permission.")
+        return ("⚠️ FIREBASE PERMISSION DENIED", "Authorized credentials lack permission.")
     if "auth" in low or "401" in low:
-        return ("🔐 AUTHENTICATION REQUIRED",
-                "Authorized credentials required for this operation.")
+        return ("🔐 AUTHENTICATION REQUIRED", "Authorized credentials required.")
     return ("❌ FIREBASE UNEXPECTED SERVER ERROR",
             f"Technical: {name} — check internal logs.")
 
@@ -470,7 +444,7 @@ class FirebaseClient:
         except Exception:
             pass
 
-    def connect(self) -> tuple[bool, str]:
+    def connect(self) -> tuple:
         if not FIREBASE_AVAILABLE:
             return False, "firebase-admin not installed"
         cfg = load_firebase_config(self.uid)
@@ -486,7 +460,7 @@ class FirebaseClient:
             return False, "Service account JSON is invalid."
 
         if sa.get("type") != "service_account":
-            return False, ("Uploaded JSON is not a Service Account key.")
+            return False, "Uploaded JSON is not a Service Account key."
 
         self._cleanup()
         try:
@@ -526,8 +500,8 @@ class FirebaseClient:
             return False, f"{head} — {reason}"
         return False, "Unknown connection failure"
 
-    def audit(self) -> list[dict]:
-        out: list[dict] = []
+    def audit(self) -> list:
+        out = []
         if self.db is None:
             return [{"level": "error", "msg": "Firestore not connected"}]
         try:
@@ -561,18 +535,18 @@ class FirebaseClient:
                         "msg": "Realtime DB: not configured (Firestore-only mode)"})
         return out
 
-    def list_collections(self) -> list[str]:
+    def list_collections(self) -> list:
         if not self.db: return []
         return [c.id for c in self.db.collections()]
 
-    def list_documents(self, col: str, limit: int = 15) -> list[dict]:
+    def list_documents(self, col: str, limit: int = 15) -> list:
         if not self.db: return []
         res = []
         for d in self.db.collection(col).limit(limit).stream():
             res.append({"id": d.id, "data": d.to_dict() or {}})
         return res
 
-    def update_field(self, col: str, doc: str, fld: str, val: Any) -> tuple[bool, str]:
+    def update_field(self, col: str, doc: str, fld: str, val: Any) -> tuple:
         if not self.db: return False, "Firestore not connected"
         try:
             self.db.collection(col).document(doc).update({fld: val})
@@ -582,17 +556,14 @@ class FirebaseClient:
             return False, f"{head} — {reason}"
 
     def create_auth_user(self, email: str, password: str,
-                         display_name: str, phone: str = "") -> tuple[bool, str, str]:
+                         display_name: str, phone: str = "") -> tuple:
         if not self.app:
             return False, "", "Firebase not connected"
         try:
             user_record = fb_auth.create_user(
-                email=email,
-                password=password,
+                email=email, password=password,
                 display_name=display_name,
-                email_verified=False,
-                disabled=False,
-            )
+                email_verified=False, disabled=False)
             return True, user_record.uid, "Created"
         except fb_auth.EmailAlreadyExistsError:
             return False, "", "⚠️ Email already exists"
@@ -660,7 +631,7 @@ def fmt_account(idx: int, a: dict) -> str:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# SECTION 10 — LIVE PROGRESS ENGINE
+# SECTION 10 — LIVE PROGRESS
 # ═══════════════════════════════════════════════════════════════════
 
 SPINNER = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
@@ -685,8 +656,8 @@ class LiveProgress:
         self.message = None
         self._stop = asyncio.Event()
         self._lock = asyncio.Lock()
-        self._extra: list[str] = []
-        self._error: Optional[str] = None
+        self._extra = []
+        self._error = None
 
     async def start(self):
         try:
@@ -702,8 +673,7 @@ class LiveProgress:
         eta = (elapsed / max(self.done, 1)) * (self.total - self.done) if self.done else 0
         sp = SPINNER[int(time.time() * 4) % len(SPINNER)]
         lines = [
-            f"⚡ *{self.title}*",
-            "",
+            f"⚡ *{self.title}*", "",
             progress_bar(pct),
             f"📊 `{self.done}/{self.total}`  •  ⏱ `{elapsed:0.1f}s`  •  ETA `{eta:0.1f}s`",
             f"{sp} {self.step}",
@@ -734,17 +704,14 @@ class LiveProgress:
             if "not modified" not in str(e).lower():
                 log.debug("edit failed: %s", e)
 
-    async def update(self, step: Optional[str] = None,
-                     done: Optional[int] = None,
-                     extra_line: Optional[str] = None):
+    async def update(self, step=None, done=None, extra_line=None):
         async with self._lock:
             if step is not None: self.step = step
             if done is not None: self.done = done
             if extra_line: self._extra.append(extra_line)
             await self._safe_edit()
 
-    async def inc(self, step: Optional[str] = None,
-                  extra: Optional[str] = None):
+    async def inc(self, step=None, extra=None):
         async with self._lock:
             self.done += 1
             if step is not None: self.step = step
@@ -793,14 +760,18 @@ async def guard(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> bool:
         audit(u.id, "unauthorized")
         msg = update.effective_message
         if msg:
-            await msg.reply_text(
-                "⛔ This operation is not authorized.\n"
-                "Contact the bot owner to be whitelisted.")
+            try:
+                await msg.reply_text(
+                    "⛔ This operation is not authorized.\n"
+                    "Contact the bot owner to be whitelisted.")
+            except Exception: pass
         return False
     if rate_limited(u.id):
         msg = update.effective_message
         if msg:
-            await msg.reply_text("⏳ Rate limit reached. Please wait a moment.")
+            try:
+                await msg.reply_text("⏳ Rate limit reached. Please wait a moment.")
+            except Exception: pass
         return False
     return True
 
@@ -846,7 +817,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     mode = "🌐 Open access" if ALLOW_ALL_USERS else "🔒 Whitelist"
     welcome_ref = ""
     if referred_by:
-        welcome_ref = f"\n\n🎁 You joined via referral!"
+        welcome_ref = "\n\n🎁 You joined via referral!"
 
     await update.message.reply_text(
         f"👋 *Welcome, {md_esc(u.first_name)}!*"
@@ -863,38 +834,39 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"`{ref_link}`\n\n"
         f"• Referred users: `{ref_count}`\n\n"
         "Use the menu below 👇",
-        parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU,
-    )
+        parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
+
 
 async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     await update.message.reply_text(
         "*Commands*\n"
         "/start — main menu (+ referral)\n"
-        "/firebase — configure Firebase (upload JSON directly)\n"
+        "/firebase — configure Firebase\n"
         "/audit — deep security audit\n"
-        "/generate 1|5|10|<n> — local mock test accounts\n"
-        "/realfirebase 1|5|10 — create REAL Firebase Auth users\n"
+        "/generate 1|5|10 — local mock accounts\n"
+        "/realfirebase 1|5|10 — REAL Firebase Auth users\n"
         "/view — saved accounts\n"
-        "/export — export accounts (JSON)\n"
-        "/read — read Firestore collections\n"
-        "/edit — edit authorized records\n"
-        "/status — Firebase config summary\n"
-        "/live — live Firebase ping test\n"
-        "/profile — your account info\n"
-        "/myref — your referral link & list\n"
-        "/stats — global bot stats (admin only)\n"
-        "/logs — recent audit log\n"
-        "/myid — get your Telegram user id\n"
-        "/cancel — cancel current op",
-        parse_mode=ParseMode.MARKDOWN,
-    )
+        "/export — export (JSON)\n"
+        "/read — read Firestore\n"
+        "/edit — edit records\n"
+        "/status — Firebase config\n"
+        "/live — live ping test\n"
+        "/profile — your info\n"
+        "/myref — referral link\n"
+        "/stats — global stats (admin)\n"
+        "/logs — audit log\n"
+        "/myid — your Telegram ID\n"
+        "/cancel — cancel",
+        parse_mode=ParseMode.MARKDOWN)
+
 
 async def cmd_myid(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     await update.message.reply_text(
         f"🆔 Your Telegram user ID: `{u.id}`",
         parse_mode=ParseMode.MARKDOWN)
+
 
 async def cmd_profile(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -944,10 +916,10 @@ async def cmd_profile(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"• Audit events: `{log_count}`\n\n"
         f"*👥 Referrals*\n"
         f"• Code: `{ref_code}`\n"
-        f"• Joined via your link: `{ref_count}`\n"
+        f"• Joined: `{ref_count}`\n"
         f"• Link:\n`{ref_link}`",
-        parse_mode=ParseMode.MARKDOWN,
-    )
+        parse_mode=ParseMode.MARKDOWN)
+
 
 async def cmd_stats(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -979,8 +951,8 @@ async def cmd_stats(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"├─ Daily Firebase/user: `{DAILY_FIREBASE_LIMIT}`\n"
         f"├─ Rate limit: `{RATE_LIMIT_MAX}/{RATE_LIMIT_WINDOW}s`\n"
         f"└─ Email domain: `@{EMAIL_DOMAIN}`",
-        parse_mode=ParseMode.MARKDOWN,
-    )
+        parse_mode=ParseMode.MARKDOWN)
+
 
 async def cmd_myref(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -997,14 +969,11 @@ async def cmd_myref(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             (u.id,)).fetchall()
 
     lines = [
-        "*👥 My Referrals*",
-        "",
+        "*👥 My Referrals*", "",
         f"• Code: `{ref_code}`",
-        f"• Total: `{ref_count}`",
-        "",
+        f"• Total: `{ref_count}`", "",
         f"🔗 *Your link:*",
-        f"`{ref_link}`",
-        "",
+        f"`{ref_link}`", "",
         "_Share this link — anyone who starts the bot via it "
         "counts as your referral._",
     ]
@@ -1035,7 +1004,7 @@ async def _run_generation(update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int
     await lp.update(step="Initializing Faker + secrets…")
     await asyncio.sleep(0.4)
 
-    accounts: list[dict] = []
+    accounts = []
     for i in range(n):
         acc = generate_test_account()
         save_account(user.id, acc)
@@ -1062,12 +1031,13 @@ async def _run_generation(update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int
         chat_id,
         "⚠️ *Mock data only* — DB-তে saved, Firebase-এ নেই।\n"
         "Real Firebase user তৈরি করতে /realfirebase ব্যবহার করো।",
-        parse_mode=ParseMode.MARKDOWN,
-    )
+        parse_mode=ParseMode.MARKDOWN)
+
 
 async def cb_generate_1(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     await _run_generation(update, ctx, 1)
+
 
 async def cmd_generate(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -1077,6 +1047,7 @@ async def cmd_generate(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                                         parse_mode=ParseMode.MARKDOWN)
         return
     await _run_generation(update, ctx, int(args[0]))
+
 
 async def cb_generate_multi(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -1097,9 +1068,8 @@ async def cb_generate_multi(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "🔹 *Local mock* — শুধু database-এ fake data save\n"
         "🔹 *Real Firebase* — Firebase Auth-এ actual user create\n\n"
         "কতগুলো generate করতে চাও?",
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=kb,
-    )
+        parse_mode=ParseMode.MARKDOWN, reply_markup=kb)
+
 
 class _QWrapper:
     def __init__(self, q):
@@ -1107,17 +1077,23 @@ class _QWrapper:
         self.effective_chat = q.message.chat
         self.message = q.message
 
+
 async def cb_gen_count(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
     if not is_authorized(q.from_user.id):
-        await q.edit_message_text("⛔ Not authorized."); return
+        try:
+            await q.edit_message_text("⛔ Not authorized.")
+        except Exception: pass
+        return
     data = q.data.split(":", 1)[1]
     if data == "custom":
         ctx.user_data["awaiting"] = "custom_count"
-        await q.edit_message_text("Send me the number (1–100):"); return
+        await q.edit_message_text("Send me the number (1–100):")
+        return
     await q.edit_message_text(f"🚀 Starting generation of {data}…")
     await _run_generation(_QWrapper(q), ctx, int(data))
+
 
 async def on_free_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -1128,12 +1104,13 @@ async def on_free_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not text.isdigit() or not (1 <= int(text) <= 100):
             await update.message.reply_text("Please send a number between 1 and 100.")
             return
-        await _run_generation(update, ctx, int(text)); return
+        await _run_generation(update, ctx, int(text))
+        return
     await update.message.reply_text("Use the menu 👇", reply_markup=MAIN_MENU)
 
 
 # ═══════════════════════════════════════════════════════════════════
-# SECTION 15 — REAL FIREBASE CREATION (daily limit)
+# SECTION 15 — REAL FIREBASE CREATION
 # ═══════════════════════════════════════════════════════════════════
 
 async def cb_gen_real_fb_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -1163,15 +1140,14 @@ async def cb_gen_real_fb_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await q.edit_message_text(
         f"🔥 *Real Firebase User Creation*\n\n"
         f"• Project: `{cfg['project_id']}`\n"
-        f"• Email domain: `@{EMAIL_DOMAIN}`\n"
+        f"• Email: `@{EMAIL_DOMAIN}`\n"
         f"• Today: `{used}/{DAILY_FIREBASE_LIMIT}` "
         f"(remaining `{remaining}`)\n\n"
         "⚠️ Firebase Authentication-এ real users তৈরি হবে।\n"
         "⚠️ শুধু testing/dev-এর জন্য।\n\n"
         "কতগুলো তৈরি করবে?",
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=kb,
-    )
+        parse_mode=ParseMode.MARKDOWN, reply_markup=kb)
+
 
 async def cb_real_fb_create(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -1187,17 +1163,17 @@ async def cb_real_fb_create(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await q.edit_message_text(f"🚀 Creating {n} real Firebase users…")
     await _run_real_firebase_creation(_QWrapper(q), ctx, n)
 
+
 async def cmd_realfirebase(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     args = ctx.args
     if not args or not args[0].isdigit():
         await update.message.reply_text(
-            f"Usage: `/realfirebase <1..{DAILY_FIREBASE_LIMIT}>`\n"
-            "Creates REAL Firebase Auth users (daily limit "
-            f"`{DAILY_FIREBASE_LIMIT}`).",
+            f"Usage: `/realfirebase <1..{DAILY_FIREBASE_LIMIT}>`",
             parse_mode=ParseMode.MARKDOWN)
         return
     await _run_real_firebase_creation(update, ctx, int(args[0]))
+
 
 async def cb_real_fb_direct(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -1229,9 +1205,8 @@ async def cb_real_fb_direct(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"• Today: `{used}/{DAILY_FIREBASE_LIMIT}` "
         f"(remaining `{remaining}`)\n\n"
         "কতগুলো তৈরি করবে?",
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=kb,
-    )
+        parse_mode=ParseMode.MARKDOWN, reply_markup=kb)
+
 
 async def _run_real_firebase_creation(
         update: Update, ctx: ContextTypes.DEFAULT_TYPE, n: int):
@@ -1301,18 +1276,16 @@ async def _run_real_firebase_creation(
             "Email/Password enable করো।")
         return
 
-    created: list[dict] = []
-    failed: list[dict] = []
+    created = []
+    failed = []
 
     for i in range(n):
         acc = generate_test_account()
         await lp.update(step=f"🔨 Creating #{i+1}: `{acc['email']}`…")
 
         success, uid_or_err, msg = await asyncio.get_event_loop().run_in_executor(
-            None,
-            client.create_auth_user,
-            acc["email"], acc["password"], acc["name"], acc["phone"],
-        )
+            None, client.create_auth_user,
+            acc["email"], acc["password"], acc["name"], acc["phone"])
 
         if success:
             with db_conn() as c:
@@ -1342,14 +1315,12 @@ async def _run_real_firebase_creation(
     remaining_after = remaining_today(user.id)
 
     summary = [
-        f"*🔥 REAL Firebase Users Created*",
-        "",
+        f"*🔥 REAL Firebase Users Created*", "",
         f"✅ Success: `{len(created)}`",
         f"❌ Failed: `{len(failed)}`",
         f"📧 Domain: `@{EMAIL_DOMAIN}`",
         f"📅 Today: `{used_after}/{DAILY_FIREBASE_LIMIT}` "
-        f"(remaining `{remaining_after}`)",
-        "",
+        f"(remaining `{remaining_after}`)", "",
     ]
     if created:
         summary.append("*✅ Created (with UID):*")
@@ -1386,7 +1357,8 @@ async def cmd_view(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "SELECT * FROM generated_accounts WHERE user_id=? "
             "ORDER BY id DESC LIMIT 30", (uid,)).fetchall()
     if not rows:
-        await update.message.reply_text("📭 No accounts generated yet."); return
+        await update.message.reply_text("📭 No accounts generated yet.")
+        return
     out = [f"📋 *Last {len(rows)} accounts*"]
     for r in rows:
         uid_short = (r["firebase_uid"][:10] + "…") if r["firebase_uid"] else "—"
@@ -1399,6 +1371,7 @@ async def cmd_view(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except TelegramError:
             await update.message.reply_text(body[i:i+3500])
 
+
 async def cmd_export(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     uid = update.effective_user.id
@@ -1407,7 +1380,8 @@ async def cmd_export(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "SELECT * FROM generated_accounts WHERE user_id=? ORDER BY id DESC",
             (uid,)).fetchall()
     if not rows:
-        await update.message.reply_text("📭 Nothing to export."); return
+        await update.message.reply_text("📭 Nothing to export.")
+        return
     payload = [{"id": r["id"], "name": r["name"], "username": r["username"],
                 "email": r["email"], "phone": r["phone"],
                 "firebase_uid": r["firebase_uid"],
@@ -1420,6 +1394,7 @@ async def cmd_export(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         caption=f"📤 {len(payload)} accounts (passwords excluded)")
     audit(uid, "export", f"n={len(payload)}")
 
+
 async def cmd_logs(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
     uid = update.effective_user.id
@@ -1428,12 +1403,14 @@ async def cmd_logs(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "SELECT action, details, created_at FROM audit_log "
             "WHERE user_id=? ORDER BY id DESC LIMIT 15", (uid,)).fetchall()
     if not rows:
-        await update.message.reply_text("📭 No logs yet."); return
+        await update.message.reply_text("📭 No logs yet.")
+        return
     lines = ["📜 *Recent audit log*"]
     for r in rows:
         ts = r["created_at"][11:19] if r["created_at"] else "?"
         lines.append(f"• `{ts}` {r['action']} {r['details']}")
     await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.MARKDOWN)
+
 
 async def cmd_live(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, ctx): return
@@ -1460,20 +1437,21 @@ async def cmd_live(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 f"`tick #{i}/10`  •  ⏱ `{latency}ms`\n\n"
                 f"{head}\n"
                 f"Project: `{cfg['project_id']}`\n"
-                f"Tick Time: `{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z`")
+                f"Tick: `{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z`")
         try:
             await msg.edit_text(text, parse_mode=ParseMode.MARKDOWN)
         except TelegramError:
             pass
         await asyncio.sleep(1.0)
     try:
-        await msg.edit_text("📡 *Live monitor finished*", parse_mode=ParseMode.MARKDOWN)
+        await msg.edit_text("📡 *Live monitor finished*",
+                            parse_mode=ParseMode.MARKDOWN)
     except TelegramError:
         pass
 
 
 # ═══════════════════════════════════════════════════════════════════
-# SECTION 17 — FIREBASE SETUP (upload + manual)
+# SECTION 17 — FIREBASE SETUP
 # ═══════════════════════════════════════════════════════════════════
 
 async def fb_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1505,88 +1483,105 @@ async def fb_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         "🔥 *Firebase Setup*\n\n"
         "কোন পদ্ধতিতে Firebase কানেক্ট করতে চাও?"
         f"{current}",
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=kb,
-    )
+        parse_mode=ParseMode.MARKDOWN, reply_markup=kb)
+
+    # Stay in conversation, waiting for callback OR manual input
     return ConversationHandler.END
 
 
 async def cb_fb_setup(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     q = update.callback_query
-    await q.answer()
+    try:
+        await q.answer()
+    except Exception:
+        pass
+
     if not is_authorized(q.from_user.id):
-        await q.edit_message_text("⛔ Not authorized.")
+        try:
+            await q.edit_message_text("⛔ Not authorized.")
+        except Exception: pass
         return ConversationHandler.END
 
     action = q.data.split(":", 1)[1]
+    log.info("cb_fb_setup: action=%s user=%s", action, q.from_user.id)
 
-    if action == "cancel":
-        await q.edit_message_text("❌ Cancelled.")
-        return ConversationHandler.END
-
-    if action == "show":
-        cfg = load_firebase_config(q.from_user.id)
-        if not cfg or not cfg.get("project_id"):
-            await q.edit_message_text("❌ No config yet.")
+    try:
+        if action == "cancel":
+            ctx.user_data.pop("fb", None)
+            ctx.user_data.pop("_fb_state", None)
+            ctx.user_data.pop("_fb_mode", None)
+            await q.edit_message_text("❌ Cancelled.")
             return ConversationHandler.END
-        sa_ok = "✅ yes" if cfg.get("service_account_json") else "❌ NO"
-        await q.edit_message_text(
-            "*🔥 Firebase Config*\n\n"
-            f"• Project: `{cfg['project_id']}`\n"
-            f"• API Key: `{mask(cfg['api_key'])}`\n"
-            f"• Auth Domain: `{cfg['auth_domain'] or '-'}`\n"
-            f"• DB URL: `{cfg['database_url'] or '-'}`\n"
-            f"• Storage: `{cfg['storage_bucket'] or '-'}`\n"
-            f"• Service Account: {sa_ok}",
-            parse_mode=ParseMode.MARKDOWN,
-        )
+
+        if action == "show":
+            cfg = load_firebase_config(q.from_user.id)
+            if not cfg or not cfg.get("project_id"):
+                await q.edit_message_text("❌ No config yet. Use /firebase.")
+                return ConversationHandler.END
+            sa_ok = "✅ yes" if cfg.get("service_account_json") else "❌ NO"
+            await q.edit_message_text(
+                "*🔥 Firebase Config*\n\n"
+                f"• Project: `{cfg['project_id']}`\n"
+                f"• API Key: `{mask(cfg['api_key'])}`\n"
+                f"• Auth Domain: `{cfg['auth_domain'] or '-'}`\n"
+                f"• DB URL: `{cfg['database_url'] or '-'}`\n"
+                f"• Storage: `{cfg['storage_bucket'] or '-'}`\n"
+                f"• Service Account: {sa_ok}",
+                parse_mode=ParseMode.MARKDOWN)
+            return ConversationHandler.END
+
+        if action == "upload_sa":
+            ctx.user_data["fb"] = {}
+            ctx.user_data["_fb_state"] = FB_SERVICE_ACCOUNT
+            ctx.user_data["_fb_mode"] = "upload_direct"
+            await q.edit_message_text(
+                "📎 *Upload Service Account JSON*\n\n"
+                "এখন ফাইলটা এখানে পাঠাও (attachment হিসেবে):\n\n"
+                "• Firebase Console → ⚙️ Project Settings\n"
+                "• → *Service accounts* tab\n"
+                "• → *Generate new private key*\n"
+                "• → download `.json` → এখানে পাঠাও\n\n"
+                "_/cancel দিয়ে বাতিল করো_",
+                parse_mode=ParseMode.MARKDOWN)
+            return FB_SERVICE_ACCOUNT
+
+        if action == "upload_gs":
+            ctx.user_data["fb"] = {}
+            ctx.user_data["_fb_state"] = FB_SERVICE_ACCOUNT
+            ctx.user_data["_fb_mode"] = "upload_gs"
+            await q.edit_message_text(
+                "📦 *Upload google-services.json*\n\n"
+                "⚠️ *সতর্কতা:* google-services.json-এ শুধু mobile SDK config "
+                "থাকে — Admin SDK credentials (private_key) থাকে না।\n\n"
+                "এটা দিয়ে শুধু basic project info save হবে। Real read/write/"
+                "Firebase user creation-এর জন্য *Service Account JSON* লাগবে।\n\n"
+                "তবুও চাইলে ফাইলটা এখন এখানে পাঠাও (attachment হিসেবে):\n\n"
+                "_(or /cancel)_",
+                parse_mode=ParseMode.MARKDOWN)
+            return FB_SERVICE_ACCOUNT
+
+        if action == "manual":
+            ctx.user_data["fb"] = {}
+            ctx.user_data["_fb_state"] = FB_PROJECT_ID
+            ctx.user_data["_fb_mode"] = "manual"
+            await q.edit_message_text(
+                "📝 *Manual Setup*\n\n"
+                "Step 1/6 — Send your *Project ID*:\n"
+                "_(or /cancel)_",
+                parse_mode=ParseMode.MARKDOWN)
+            return FB_PROJECT_ID
+
+        await q.edit_message_text("⚠️ Unknown action.")
         return ConversationHandler.END
 
-    if action == "upload_sa":
-        ctx.user_data["fb"] = {}
-        ctx.user_data["_fb_state"] = FB_SERVICE_ACCOUNT
-        ctx.user_data["_fb_mode"] = "upload_direct"
-        await q.edit_message_text(
-            "📎 *Upload Service Account JSON*\n\n"
-            "এখন ফাইলটা এখানে পাঠাও (attachment হিসেবে):\n\n"
-            "• Firebase Console → ⚙️ Project Settings\n"
-            "• → *Service accounts* tab\n"
-            "• → *Generate new private key*\n"
-            "• → download `.json` → এখানে পাঠাও\n\n"
-            "_/cancel দিয়ে বাতিল করো_",
-            parse_mode=ParseMode.MARKDOWN,
-        )
-        return FB_SERVICE_ACCOUNT
-
-    if action == "upload_gs":
-        ctx.user_data["fb"] = {}
-        ctx.user_data["_fb_state"] = FB_SERVICE_ACCOUNT
-        ctx.user_data["_fb_mode"] = "upload_gs"
-        await q.edit_message_text(
-            "📦 *Upload google-services.json*\n\n"
-            "⚠️ *সতর্কতা:* google-services.json-এ শুধু mobile SDK config "
-            "থাকে — Admin SDK credentials (private_key) থাকে না।\n\n"
-            "এটা দিয়ে শুধু basic project info save হবে। Real read/write/"
-            "Firebase user creation-এর জন্য *Service Account JSON* লাগবে।\n\n"
-            "তবুও চাইলে ফাইলটা এখন এখানে পাঠাও (attachment হিসেবে):\n\n"
-            "_(or /cancel)_",
-            parse_mode=ParseMode.MARKDOWN,
-        )
-        return FB_SERVICE_ACCOUNT
-
-    if action == "manual":
-        ctx.user_data["fb"] = {}
-        ctx.user_data["_fb_state"] = FB_PROJECT_ID
-        ctx.user_data["_fb_mode"] = "manual"
-        await q.edit_message_text(
-            "📝 *Manual Setup*\n\n"
-            "Step 1/6 — Send your *Project ID*:\n"
-            "_(or /cancel)_",
-            parse_mode=ParseMode.MARKDOWN,
-        )
-        return FB_PROJECT_ID
-
-    return ConversationHandler.END
+    except Exception as e:
+        log.exception("cb_fb_setup error")
+        try:
+            await q.edit_message_text(
+                f"❌ Error: {e.__class__.__name__}\nTry /firebase again.")
+        except Exception:
+            pass
+        return ConversationHandler.END
 
 
 async def fb_project(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1597,6 +1592,7 @@ async def fb_project(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parse_mode=ParseMode.MARKDOWN)
     return FB_API_KEY
 
+
 async def fb_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["fb"]["api_key"] = update.message.text.strip()
     ctx.user_data["_fb_state"] = FB_AUTH_DOMAIN
@@ -1604,6 +1600,7 @@ async def fb_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         "Step 3/6 — Send *Auth Domain* or /skip:",
         parse_mode=ParseMode.MARKDOWN)
     return FB_AUTH_DOMAIN
+
 
 async def fb_domain(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["fb"]["auth_domain"] = update.message.text.strip()
@@ -1613,6 +1610,7 @@ async def fb_domain(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parse_mode=ParseMode.MARKDOWN)
     return FB_DATABASE_URL
 
+
 async def fb_dburl(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["fb"]["database_url"] = update.message.text.strip()
     ctx.user_data["_fb_state"] = FB_STORAGE_BUCKET
@@ -1621,23 +1619,21 @@ async def fb_dburl(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parse_mode=ParseMode.MARKDOWN)
     return FB_STORAGE_BUCKET
 
+
 async def fb_storage(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["fb"]["storage_bucket"] = update.message.text.strip()
     ctx.user_data["_fb_state"] = FB_SERVICE_ACCOUNT
     await update.message.reply_text(
-        "Step 6/6 — Send *Service Account JSON* file.\n\n"
-        "_(or /cancel)_",
+        "Step 6/6 — Send *Service Account JSON* file.\n_(or /cancel)_",
         parse_mode=ParseMode.MARKDOWN)
     return FB_SERVICE_ACCOUNT
 
 
 async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
-    """Handle Service Account JSON OR google-services.json upload."""
     mode = ctx.user_data.get("_fb_mode", "manual")
     log.info("fb_service called — mode=%s, has_doc=%s",
              mode, bool(update.message.document))
 
-    # ---------- read file/text ----------
     doc = update.message.document
     if doc:
         try:
@@ -1648,8 +1644,7 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             f = await doc.get_file()
             raw = await f.download_as_bytearray()
             content = bytes(raw).decode("utf-8", errors="replace")
-            log.info("File received: %s (%d bytes)",
-                     doc.file_name, len(content))
+            log.info("File received: %s (%d bytes)", doc.file_name, len(content))
         except Exception as e:
             log.exception("file read failed")
             await update.message.reply_text(
@@ -1662,14 +1657,12 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     if content.lower() == "/skip":
         return await fb_service_skip(update, ctx)
 
-    # ---------- parse JSON ----------
     try:
         parsed = json.loads(content)
     except json.JSONDecodeError as e:
         await update.message.reply_text(
-            f"⚠️ *Invalid JSON*\n"
-            f"Error: `{e.msg}` at line {e.lineno}\n\n"
-            "Send the file again, or /cancel.",
+            f"⚠️ *Invalid JSON*\nError: `{e.msg}` at line {e.lineno}\n\n"
+            "Send again or /cancel.",
             parse_mode=ParseMode.MARKDOWN)
         return FB_SERVICE_ACCOUNT
 
@@ -1678,9 +1671,7 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             "⚠️ JSON root must be an object. Send again or /cancel.")
         return FB_SERVICE_ACCOUNT
 
-    # ============================================================
-    # SERVICE ACCOUNT JSON (Admin SDK)
-    # ============================================================
+    # ---------- Service Account ----------
     if parsed.get("type") == "service_account":
         project_id = parsed.get("project_id")
         if not project_id:
@@ -1725,15 +1716,11 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             f"• Storage: `{fb['storage_bucket']}`\n"
             f"• RTDB URL: `{fb['database_url']}`\n"
             f"• Encrypted & saved ✅\n\n"
-            "এখন `/audit` অথবা 🔍 Security Audit দাও — connection test হবে।",
-            parse_mode=ParseMode.MARKDOWN,
-            reply_markup=MAIN_MENU,
-        )
+            "এখন `/audit` দাও — connection test হবে।",
+            parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
         return ConversationHandler.END
 
-    # ============================================================
-    # GOOGLE-SERVICES.JSON (mobile SDK)
-    # ============================================================
+    # ---------- google-services.json ----------
     elif "project_info" in parsed and "client" in parsed:
         pi = parsed.get("project_info", {})
         project_id = pi.get("project_id")
@@ -1778,25 +1765,20 @@ async def fb_service(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
             f"• Storage: `{pi.get('storage_bucket', '-')}`\n"
             f"• API Key: `{mask(fb.get('api_key',''))}`\n\n"
             "⚠️ *Real read/write-এর জন্য Service Account JSON লাগবে।*\n\n"
-            "এখন /firebase দিয়ে → *📎 Upload Service Account JSON* চাপো "
+            "এখন /firebase → *📎 Upload Service Account JSON* চাপো "
             "এবং Firebase Console → ⚙️ Project Settings → Service accounts "
-            "→ *Generate new private key* থেকে download করা `.json` ফাইলটা পাঠাও।",
-            parse_mode=ParseMode.MARKDOWN,
-            reply_markup=MAIN_MENU,
-        )
+            "→ *Generate new private key* থেকে download করা ফাইলটা পাঠাও।",
+            parse_mode=ParseMode.MARKDOWN, reply_markup=MAIN_MENU)
         return ConversationHandler.END
 
-    # ============================================================
-    # UNKNOWN JSON
-    # ============================================================
+    # ---------- unknown ----------
     else:
-        detected_type = parsed.get("type", "unknown")
+        detected = parsed.get("type", "unknown")
         await update.message.reply_text(
-            f"⚠️ *Unrecognized JSON format*\n\n"
-            f"Detected type: `{detected_type}`\n\n"
-            "*Expected:*\n"
-            "• *Service Account JSON* — `\"type\": \"service_account\"`\n"
-            "• *google-services.json* — has `project_info` + `client`\n\n"
+            f"⚠️ *Unrecognized JSON*\nDetected: `{detected}`\n\n"
+            "Expected:\n"
+            "• Service Account JSON — `\"type\": \"service_account\"`\n"
+            "• google-services.json — has `project_info` + `client`\n\n"
             "Send again or /cancel.",
             parse_mode=ParseMode.MARKDOWN)
         return FB_SERVICE_ACCOUNT
@@ -1988,10 +1970,12 @@ async def cmd_read(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await lp.inc(step=f"Found {len(cols)} collections")
     await lp.finish("✅ Ready")
     if not cols:
-        await ctx.bot.send_message(chat_id, "📭 No accessible collections."); return
+        await ctx.bot.send_message(chat_id, "📭 No accessible collections.")
+        return
     kb = InlineKeyboardMarkup([[InlineKeyboardButton(c, callback_data=f"read:{c}")]
                                for c in cols[:20]])
     await ctx.bot.send_message(chat_id, "Choose a collection:", reply_markup=kb)
+
 
 async def cb_read_collection(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -2005,7 +1989,8 @@ async def cb_read_collection(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     docs = await asyncio.get_event_loop().run_in_executor(
         None, client.list_documents, col, 12)
     if not docs:
-        await q.edit_message_text(f"📭 `{col}` empty.", parse_mode=ParseMode.MARKDOWN); return
+        await q.edit_message_text(f"📭 `{col}` empty.",
+                                  parse_mode=ParseMode.MARKDOWN); return
     lines = [f"📖 *{col}* — {len(docs)} docs"]
     for d in docs:
         preview = json.dumps(d["data"], ensure_ascii=False)[:180]
@@ -2037,6 +2022,7 @@ async def edit_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         parse_mode=ParseMode.MARKDOWN)
     return EDIT_COLLECTION
 
+
 async def edit_collection(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     col = update.message.text.strip()
     if col not in ctx.user_data.get("_cols", []):
@@ -2047,16 +2033,19 @@ async def edit_collection(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int
                                     parse_mode=ParseMode.MARKDOWN)
     return EDIT_DOC
 
+
 async def edit_doc(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["_doc"] = update.message.text.strip()
     await update.message.reply_text("Send *field name* (or /cancel):",
                                     parse_mode=ParseMode.MARKDOWN)
     return EDIT_FIELD
 
+
 async def edit_field(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data["_fld"] = update.message.text.strip()
     await update.message.reply_text("Send *new value* (JSON if non-string) /cancel:")
     return EDIT_VALUE
+
 
 async def edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     raw = update.message.text.strip()
@@ -2074,8 +2063,10 @@ async def edit_value(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     kb = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ Confirm", callback_data="edit:yes"),
         InlineKeyboardButton("❌ Cancel", callback_data="edit:no")]])
-    await update.message.reply_text(summary, parse_mode=ParseMode.MARKDOWN, reply_markup=kb)
+    await update.message.reply_text(summary, parse_mode=ParseMode.MARKDOWN,
+                                    reply_markup=kb)
     return EDIT_CONFIRM
+
 
 async def edit_confirm(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     q = update.callback_query
@@ -2115,6 +2106,7 @@ async def edit_confirm(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         await lp.fail(f"❌ {msg}")
     return ConversationHandler.END
 
+
 async def edit_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     ctx.user_data.clear()
     await update.message.reply_text("❌ Cancelled.", reply_markup=MAIN_MENU)
@@ -2148,11 +2140,12 @@ async def menu_router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ═══════════════════════════════════════════════════════════════════
-# SECTION 21 — BOT TOKEN VALIDATOR
+# SECTION 21 — TOKEN VALIDATOR
 # ═══════════════════════════════════════════════════════════════════
 
 def validate_token_format(token: str) -> bool:
     return bool(re.fullmatch(r"\d{6,}:[A-Za-z0-9_\-]{30,}", token or ""))
+
 
 async def verify_token_online(app: Application) -> bool:
     try:
@@ -2176,7 +2169,7 @@ async def on_error(update: object, ctx: ContextTypes.DEFAULT_TYPE):
     if isinstance(update, Update) and update.effective_message:
         try:
             await update.effective_message.reply_text(
-                "❌ An unexpected error occurred.")
+                "❌ An unexpected error occurred. Check logs.")
         except TelegramError:
             pass
 
@@ -2201,10 +2194,12 @@ def build_app() -> Application:
            .post_init(_post_init)
            .build())
 
+    # Firebase setup conversation — callback is entry point
     fb_conv = ConversationHandler(
         entry_points=[
             CommandHandler("firebase", fb_start),
             MessageHandler(filters.Regex("^🔥 Firebase Connect$"), fb_start),
+            CallbackQueryHandler(cb_fb_setup, pattern=r"^fbsetup:"),
         ],
         states={
             FB_PROJECT_ID: [
@@ -2236,7 +2231,9 @@ def build_app() -> Application:
             CommandHandler("cancel", fb_cancel),
             CommandHandler("skip", fb_skip),
         ],
-        name="fb_conv", persistent=False,
+        name="fb_conv",
+        persistent=False,
+        per_message=False,
     )
 
     edit_conv = ConversationHandler(
@@ -2252,7 +2249,9 @@ def build_app() -> Application:
             EDIT_CONFIRM:    [CallbackQueryHandler(edit_confirm, pattern=r"^edit:")],
         },
         fallbacks=[CommandHandler("cancel", edit_cancel)],
-        name="edit_conv", persistent=False,
+        name="edit_conv",
+        persistent=False,
+        per_message=False,
     )
 
     app.add_handler(CommandHandler("start", cmd_start))
@@ -2272,7 +2271,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("live", cmd_live))
     app.add_handler(fb_conv)
     app.add_handler(edit_conv)
-    app.add_handler(CallbackQueryHandler(cb_fb_setup, pattern=r"^fbsetup:"))
+    # NOTE: cb_fb_setup is inside fb_conv entry_points — NOT here
     app.add_handler(CallbackQueryHandler(cb_gen_count, pattern=r"^gen:"))
     app.add_handler(CallbackQueryHandler(cb_gen_real_fb_menu,
                                          pattern=r"^gen:realfb_menu$"))
