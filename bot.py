@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 # ==================== 🔐 CONFIG — এখানে সরাসরি বসাও ====================
 VERIFY_TOKEN      = "ctmtoolsfree"        # ← তোমার verify token
-PAGE_ACCESS_TOKEN = "EAAPzCchXRRIBSo0wBZCdZBpWWaMZAIatc8YA2rQVMqh5NP2M5RxQzqN6OSXjtdd3SJfeD95YHi3K44XG0umYBOYfBGsPHazMpOJlYgF0DPyOlsHNog4ChytnQzKseKCWJqKEchTub8kZAf1vaiXXXbVeouyEvNVQCmGTt9gOvzw9CefIfonQ7MSKpZBY873KmIr11pAZDZD"   # ← তোমার page access token
+PAGE_ACCESS_TOKEN = "EAANKW5wFcqMBSu4IM5VxRxvHZBdZA5mPncVdtI0AkpviQLIpmvWWNBKsT03ZABNilxTwU5Wwt7ZC7JlIbDL8dBnxSKeJOqzE7r5QXMBxmjjrE7imotfrSigErsMcPTVlMoF4sWnZCC3EOpTqIeEYDQnQWL7ei6JQhZC2TdFgNA1HSx3NsGo0z3OSHek31QGDa3aH9XOwZDZD"   # ← তোমার page access token
 GEMINI_API_KEY    = "AQ.Ab8RN6IDJjOLSvq8DqTUUxigicxWdoAbaaHx1hxTuOuIMyX9iA"      # ← তোমার Gemini API key
 
 GRAPH_API_VERSION = "v25.0"
