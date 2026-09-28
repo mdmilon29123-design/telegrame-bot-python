@@ -464,9 +464,9 @@ def debug_info():
         "page_token_set": bool(PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50),
         "page_token_preview": PAGE_ACCESS_TOKEN[:20] + "..." if PAGE_ACCESS_TOKEN else "",
         "page_token_len": len(PAGE_ACCESS_TOKEN or ""),
-        "gemini_key_set": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza")),
-        "gemini_key_format": "AIza" if GEMINI_API_KEY.startswith("AIza")
-                             else ("AQ." if GEMINI_API_KEY.startswith("AQ.") else "unknown"),
+        "gemini_key_set": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AQ.")),
+        "gemini_key_format": "AQ." if GEMINI_API_KEY.startswith("AQ.")
+                             else ("ctm" if GEMINI_API_KEY.startswith("AQ.") else "unknown"),
         "graph_api": GRAPH_API_VERSION,
         "gemini_model": GEMINI_MODEL,
         "memory_users": len(MEMORY),
