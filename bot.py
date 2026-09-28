@@ -743,7 +743,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print(f"VERIFY_TOKEN:      {'✅' if VERIFY_TOKEN else '❌'}")
     print(f"PAGE_ACCESS_TOKEN: {'✅' if PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
-    print(f"GEMINI_KEY:        {'✅' if GEMINI_API_KEY.startswith('AIza') else '⚠️  ' + GEMINI_API_KEY[:6]}")
+    print(f"GEMINI_KEY:        {'✅' if GEMINI_API_KEY.startswith('AQ.') else '⚠️  ' + GEMINI_API_KEY[:6]}")
     print(f"GRAPH_API:         {GRAPH_API_VERSION}")
     print(f"GEMINI_MODEL:      {GEMINI_MODEL}")
     print(f"Memory:            10 turns per user")
