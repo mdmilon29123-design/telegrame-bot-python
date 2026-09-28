@@ -15,7 +15,7 @@ VERIFY_TOKEN      = "ctmtoolsfree"        # ← তোমার verify token
 PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"   # ← তোমার page access token
 GEMINI_API_KEY    = "AQ.Ab8RN6IDJjOLSvq8DqTUUxigicxWdoAbaaHx1hxTuOuIMyX9iA"      # ← তোমার Gemini API key
 
-GRAPH_API_VERSION = "v25.0"
+GRAPH_API_VERSION = "v26.0"
 GEMINI_MODEL      = "gemini-2.5-flash"
 PORT              = 8080
 
