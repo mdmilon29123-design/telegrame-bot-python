@@ -270,7 +270,7 @@ def health():
     return jsonify({
         "status": "online",
         "page_token_set": bool(PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50),
-        "gemini_key_set": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza")),
+        "gemini_key_set": bool(GEMINI_API_KEY and GEMINI_API_KEY.startswith("AQ.")),
         "graph_api": GRAPH_API_VERSION,
         "gemini_model": GEMINI_MODEL,
         "memory_active_users": len(MEMORY),
