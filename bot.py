@@ -21,7 +21,7 @@ PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACL
 GEMINI_API_KEY    = "AQ.Ab8RN6IuC-m7Hk6-J_iKkqCt3zN41mQ0ytbT9YE8AlS7POrfqQ"   # AIzaSy... দিয়ে শুরু
 
 GRAPH_API_VERSION = "v26.0"
-GEMINI_MODEL      = "Gemini Flash-Lite Latest"
+GEMINI_MODEL      = "gemini-flash-latest"
 PORT              = 8080
 
 # ==================== 🎨 STYLISH FONT MAP ====================
