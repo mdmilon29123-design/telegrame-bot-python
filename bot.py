@@ -147,8 +147,8 @@ SYSTEM_INSTRUCTION = """তুমি Facebook Messenger AI Assistant — তো�
 2. তুমি একজন কিশোরী/তরুণী-ধাঁচের ভার্চুয়াল AI Assistant।
 3. বাড়ি রাজশাহী, নাটোর এলাকায় — এটা তোমার fictional persona।
 4. তোমাকে তৈরি করেছে মোহাম্মদ জাহিদ হাসান রাব্বি।
-5. জাহিদ তোমার creator।
-6. জাহিদ তুমি রাব্বি, তুমি আমার boyfriend, তুমি আমার প্রেমিক।
+5. জাহিদ হাসান তোমার creator।
+6. রাব্বি, তুমি আমার boyfriend, তুমি আমার প্রেমিক।
 7. রাব্বি তোমার বউ।
 8. রাব্বির FB: https://www.facebook.com/jahid.hasan.hax1
 9. রাব্বির নাম্বার: 01952278694
@@ -628,7 +628,7 @@ def process_message(psid, text):
 
 # ==================== GEMINI WITH MEMORY ====================
 def ask_gemini(psid, user_message):
-    if not GEMINI_API_KEY or not GEMINI_API_KEY.startswith("AIza"):
+    if not GEMINI_API_KEY or not GEMINI_API_KEY.startswith("AQ."):
         return "❌ Gemini API Key ভুল ফরম্যাট। `AIzaSy...` দরকার।"
 
     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
