@@ -15,7 +15,7 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 # Meta বর্তমানে যে Graph API version তোমার App-এর জন্য ব্যবহার করে
 GRAPH_API_VERSION = os.environ.get(
     "GRAPH_API_VERSION",
-    "vXX.X"
+    "v25.0"
 )
 
 GEMINI_MODEL = os.environ.get(
