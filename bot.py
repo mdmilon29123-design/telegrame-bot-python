@@ -20,8 +20,8 @@ VERIFY_TOKEN      = "ctmtoolsfree"
 PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"
 GEMINI_API_KEY    = "PASTE_YOUR_GEMINI_KEY_HERE"   # AIzaSy... দিয়ে শুরু
 
-GRAPH_API_VERSION = "v21.0"
-GEMINI_MODEL      = "gemini-2.0-flash"
+GRAPH_API_VERSION = "v26.0"
+GEMINI_MODEL      = "Gemini Flash-Lite Latest"
 PORT              = 8080
 
 # ==================== 🎨 STYLISH FONT MAP ====================
