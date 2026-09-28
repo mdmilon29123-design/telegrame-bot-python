@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 # ==================== 🔐 CONFIG ====================
 VERIFY_TOKEN      = "ctmtoolsfree"
 PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"
-GEMINI_API_KEY    = "PASTE_YOUR_GEMINI_KEY_HERE"   # AIzaSy... দিয়ে শুরু
+GEMINI_API_KEY    = "AQ.Ab8RN6IuC-m7Hk6-J_iKkqCt3zN41mQ0ytbT9YE8AlS7POrfqQ"   # AIzaSy... দিয়ে শুরু
 
 GRAPH_API_VERSION = "v26.0"
 GEMINI_MODEL      = "Gemini Flash-Lite Latest"
