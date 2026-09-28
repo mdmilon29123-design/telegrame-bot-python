@@ -28,7 +28,7 @@ import requests
 from bs4 import BeautifulSoup
 
 # ==================== CONFIG ====================
-BOT_TOKEN     = "8820545673:AAFetFXkT0NIVLD99GtUFE3yWYVOCYGaWDI"
+BOT_TOKEN     = "8952871640:AAFOOxwVExWSJK9VVjWS2_0j74Va92JNb2M"
 BOT_USERNAME  = "maria_Khondokar_2_bot"
 OWNER_CHAT_ID = "7095102499"
 ADMIN_IDS     = [7095102499]
