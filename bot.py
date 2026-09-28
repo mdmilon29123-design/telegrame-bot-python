@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Messenger + Gemini AI Bot — Flask webhook + Debug Dashboard."""
+"""Messenger + Gemini AI Bot — Full with Auto-Subscribe."""
 import logging
 import traceback
 import requests
@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 # ==================== 🔐 CONFIG ====================
 VERIFY_TOKEN      = "ctmtoolsfree"
-PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSrNaQT4eIeAP0OUL694ZCqq7HwqDdzQXy82kqZAq9ZCTYmfvJoHRY3nT1tdMCzZCHFCnmpS7rmjgjljvZCGvNFjM6ONRma71nZB5qeWy3ZCyGZARtbZCpmcrNmJ6VEWOhMiFgMYEns7iD60dQh0p4zFnfMu9pocoQGCPVVt0bl2NtWYoReFJlwzOhD83FZCwZDZD"
+PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"
 GEMINI_API_KEY    = "AQ.Ab8RN6IDJjOLSvq8DqTUUxigicxWdoAbaaHx1hxTuOuIMyX9iA"
 
 GRAPH_API_VERSION = "v21.0"
@@ -33,7 +33,7 @@ SYSTEM_INSTRUCTION = """তুমি একটি Facebook Messenger AI Assistan
 
 app = Flask(__name__)
 
-# in-memory webhook log (সর্বশেষ ৫০টা)
+# in-memory webhook log
 WEBHOOK_LOG = []
 
 def log_event(kind, data):
@@ -77,8 +77,6 @@ def health():
         "status": "online",
         "page_token_set": bool(PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50),
         "gemini_key_set": bool(GEMINI_API_KEY and len(GEMINI_API_KEY) > 20),
-        "gemini_key_format": "AIza" if GEMINI_API_KEY.startswith("AIza") else
-                             ("AQ." if GEMINI_API_KEY.startswith("AQ.") else "unknown"),
         "graph_api": GRAPH_API_VERSION,
         "gemini_model": GEMINI_MODEL,
     }), 200
@@ -109,6 +107,8 @@ button{background:#00ff88;border:0;padding:10px 20px;
        border-radius:5px;font-weight:bold;cursor:pointer;
        margin:5px 5px 5px 0}
 button:hover{background:#00cc66}
+button.red{background:#ff3355;color:#fff}
+button.red:hover{background:#cc2244}
 input{padding:8px;background:#000;color:#fff;
       border:1px solid #333;border-radius:5px;
       font-family:monospace;width:250px}
@@ -129,6 +129,7 @@ a{color:#00ccff}
 <div class="card">
   <button onclick="checkToken()">1. Token চেক</button>
   <button onclick="checkSubscriptions()">2. Page Subscriptions</button>
+  <button class="red" onclick="subscribeNow()">2b. Page Subscribe করো</button>
   <button onclick="testGemini()">3. Gemini টেস্ট</button>
   <button onclick="clearLog()">🧹 Log Clear</button>
 </div>
@@ -152,11 +153,6 @@ async function api(url, method='GET') {
     const txt = await r.text();
     try { return JSON.parse(txt); } catch(e) { return txt; }
   } catch(e) { return {"error": e.toString()}; }
-}
-
-function show(id, data) {
-  document.getElementById(id).innerHTML = 
-    '<pre>' + JSON.stringify(data, null, 2).replace(/</g,'&lt;') + '</pre>';
 }
 
 function out(data) {
@@ -201,7 +197,19 @@ async function checkSubscriptions() {
   if (d.data && Array.isArray(d.data) && d.data.length > 0) {
     alert('✅ Subscribed!\\nApps: ' + d.data.map(x=>x.name).join(', '));
   } else {
-    alert('❌ কোনো App subscribed না — Page কে App এ subscribe করো।');
+    alert('❌ কোনো App subscribed না — "2b. Page Subscribe করো" বাটন চাপো।');
+  }
+}
+
+async function subscribeNow() {
+  out('Subscribe করা হচ্ছে...');
+  const d = await api('/debug/subscribe', 'POST');
+  out(d);
+  if (d.data && d.data.success) {
+    alert('✅ Page subscribed! এখন Messenger এ মেসেজ দাও।');
+    setTimeout(checkSubscriptions, 1500);
+  } else {
+    alert('❌ Fail:\\n' + JSON.stringify(d, null, 2));
   }
 }
 
@@ -297,10 +305,25 @@ def debug_subscriptions():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route("/debug/subscribe", methods=["POST"])
+def debug_subscribe():
+    """Page কে App এ subscribe করে।"""
+    try:
+        r = requests.post(
+            f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/subscribed_apps",
+            params={
+                "access_token": PAGE_ACCESS_TOKEN,
+                "subscribed_fields": "messages,messaging_postbacks,message_reactions",
+            },
+            timeout=15,
+        )
+        return jsonify({"status": r.status_code, "data": r.json()}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route("/debug/log", methods=["GET"])
 def debug_log():
-    return jsonify({"count": len(WEBHOOK_LOG),
-                    "events": WEBHOOK_LOG}), 200
+    return jsonify({"count": len(WEBHOOK_LOG), "events": WEBHOOK_LOG}), 200
 
 @app.route("/debug/log/clear", methods=["POST"])
 def debug_log_clear():
@@ -362,7 +385,6 @@ def ask_gemini(user_message):
     if not GEMINI_API_KEY or len(GEMINI_API_KEY) < 20:
         return "❌ Gemini API Key সেট করা হয়নি।"
 
-    # format warning
     if not GEMINI_API_KEY.startswith("AIza"):
         log.warning("Gemini key format suspicious: %s...", GEMINI_API_KEY[:6])
 
@@ -451,12 +473,11 @@ if __name__ == "__main__":
     print("=" * 60)
     print(f"VERIFY_TOKEN:      {'✅' if VERIFY_TOKEN else '❌'}")
     print(f"PAGE_ACCESS_TOKEN: {'✅' if PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
-    print(f"GEMINI_KEY format: {'✅' if GEMINI_API_KEY.startswith('AIza') else '⚠️  ' + GEMINI_API_KEY[:6] + '... (AIzaSy... দরকার)'}")
+    print(f"GEMINI_KEY:        {'✅' if GEMINI_API_KEY.startswith('AIza') else '⚠️  ' + GEMINI_API_KEY[:6] + '...'}")
     print(f"GRAPH_API:         {GRAPH_API_VERSION}")
     print(f"GEMINI_MODEL:      {GEMINI_MODEL}")
     print(f"PORT:              {PORT}")
     print("=" * 60)
-    print("🚀 SERVER STARTING...")
-    print(f"🌐 Debug: http://localhost:{PORT}/debug")
+    print(f"🚀 Debug: http://localhost:{PORT}/debug")
     print("=" * 60)
     app.run(host="0.0.0.0", port=PORT, debug=False)
