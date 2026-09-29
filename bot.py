@@ -1,61 +1,54 @@
 # -*- coding: utf-8 -*-
-"""Maria Messenger AI Bot v10 — Full Fixed (SSL + Sheets)."""
+"""Maria Messenger AI Bot v11 — SSL Smart + Full Tools."""
 import logging
 import traceback
 import requests
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# ==================== 🔓 SSL FULLY DISABLED GLOBALLY ====================
-# Session based — সব request এ verify=False auto apply
-_session = requests.Session()
-_session.verify = False
-_session.trust_env = False
-
-# Global patch: requests.get/post + Session + stream download
+# ==================== 🌐 SSL — SMART MODE ====================
 import functools as _ft
-
-def _patch_req(fn_name):
-    orig = getattr(requests, fn_name)
-    @_ft.wraps(orig)
-    def wrapper(*a, **kw):
-        kw.setdefault("verify", False)
-        return orig(*a, **kw)
-    setattr(requests, fn_name, wrapper)
-    # session method
-    s_orig = getattr(_session, fn_name)
-    @_ft.wraps(s_orig)
-    def s_wrapper(*a, **kw):
-        kw.setdefault("verify", False)
-        return s_orig(*a, **kw)
-    setattr(_session, fn_name, s_wrapper)
-
-for _m in ("get","post","put","delete","head","patch","options"):
-    _patch_req(_m)
-
-# urllib3 pool-level disable (stream + adapter)
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry as U3Retry
 
-_adapter = HTTPAdapter(
+# 1) Safe session (verify=True) — APIs
+_session = requests.Session()
+_session.verify = True
+_session.trust_env = False
+_session.mount("https://", HTTPAdapter(
     max_retries=U3Retry(total=3, backoff_factor=0.5,
-                        status_forcelist=[429,500,502,503,504]),
-)
-_session.mount("https://", _adapter)
-_session.mount("http://", _adapter)
+                        status_forcelist=[429,500,502,503,504])))
+_session.mount("http://", HTTPAdapter(max_retries=U3Retry(total=2)))
+
+# 2) Scrape session (verify=False) — public sites
+_scrape_session = requests.Session()
+_scrape_session.verify = False
+_scrape_session.trust_env = False
+_scrape_session.mount("https://", HTTPAdapter(max_retries=U3Retry(total=2)))
+_scrape_session.mount("http://", HTTPAdapter(max_retries=U3Retry(total=2)))
 
 def rget(url, **kw):
-    """Safe GET — verify=False, session reuse।"""
-    kw.setdefault("verify", False)
+    kw.setdefault("verify", True)
     kw.setdefault("timeout", 15)
     kw.setdefault("allow_redirects", True)
     return _session.get(url, **kw)
 
 def rpost(url, **kw):
-    kw.setdefault("verify", False)
+    kw.setdefault("verify", True)
     kw.setdefault("timeout", 30)
     return _session.post(url, **kw)
-# =====================================================================
+
+def sget(url, **kw):
+    kw.setdefault("verify", False)
+    kw.setdefault("timeout", 15)
+    kw.setdefault("allow_redirects", True)
+    return _scrape_session.get(url, **kw)
+
+def spost(url, **kw):
+    kw.setdefault("verify", False)
+    kw.setdefault("timeout", 30)
+    return _scrape_session.post(url, **kw)
+# =========================================================
 
 import re, json, time, io, ssl, socket, zipfile, random, hashlib
 import threading, os, base64
@@ -87,7 +80,7 @@ MODEL_ALLOWED = {
     "gemini":   "google/gemini-flash-1.5",
 }
 REASONING_ENABLED = True
-GRAPH_API_VERSION = "v25.0"
+GRAPH_API_VERSION = "v21.0"
 PORT = 8080
 RATE_LIMIT_PER_MIN = 60
 
@@ -119,7 +112,6 @@ def _init_sheets():
             try: _sheet_doc.worksheet(tab)
             except Exception: _sheet_doc.add_worksheet(title=tab, rows=2000, cols=12)
 
-        # HEADERS (only if first row empty)
         for tab, header in [
             (SHEETS_TAB_USERS, ["uid","name","joined_at","last_seen","uses","notes"]),
             (SHEETS_TAB_MEMORY, ["timestamp","uid","role","text"]),
@@ -130,19 +122,16 @@ def _init_sheets():
             if not w.row_values(1):
                 w.append_row(header)
 
-        # verify columns
         log.info("✅ Sheets connected | tabs: %s", [w.title for w in _sheet_doc.worksheets()])
     except Exception as e:
         log.error("Sheets init FAIL: %s\n%s", e, traceback.format_exc())
 
 def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
-    """Robust — header order যাই হোক, কাজ করবে।"""
     if not _sheet_doc: return
     try:
         w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
         all_vals = w.get_all_values()
 
-        # Ensure header
         if not all_vals or not all_vals[0] or not all_vals[0][0]:
             header = ["uid","name","joined_at","last_seen","uses","notes"]
             w.update("A1:F1", [header])
@@ -151,7 +140,6 @@ def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
         raw_header = all_vals[0]
         header = [str(h).strip().lower() for h in raw_header]
 
-        # Find column indexes
         col = {}
         for idx, h in enumerate(header):
             if h in ("uid","id","user_id"): col["uid"] = idx
@@ -161,18 +149,15 @@ def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
             elif h in ("uses","use","count","usage","messages"): col["uses"] = idx
             elif h in ("notes","note","remark","info","comment"): col["notes"] = idx
 
-        # Required: uid
         if "uid" not in col:
-            log.warning("Users tab: uid column খুঁজে পাওয়া যাচ্ছে না | header=%s", raw_header)
+            log.warning("Users tab: uid column নেই | header=%s", raw_header)
             return
 
-        # Find row
         target_row = None
         for i, r in enumerate(all_vals[1:], start=2):
             if len(r) > col["uid"] and str(r[col["uid"]]).strip() == str(uid):
                 target_row = i; break
 
-        # Build row values in header order
         values_map = {
             "uid": str(uid),
             "name": str(name or ""),
@@ -311,7 +296,6 @@ def bin_lookup_api(bin_num):
         }
     except Exception: return None
 
-# ----- GUERRILLA MAIL -----
 GUERRILLA_API = "https://api.guerrillamail.com/ajax.php"
 USER_TEMPMAIL = {}
 
@@ -336,7 +320,6 @@ def guerrilla_read(sid, mid):
         return r.json()
     except Exception: return None
 
-# ----- 1SECMAIL -----
 TEMPMAIL_API = "https://www.1secmail.com/api/v1/"
 def tmail_gen():
     try:
@@ -359,7 +342,6 @@ def tmail_read(u, dom, mid):
         return r.json()
     except Exception: return None
 
-# ----- SENT -----
 SENT_API_URL = "https://vivo.api.tabbi/phone.php"
 PHONE_REGEX = re.compile(r"^01[3-9]\d{8}$")
 def is_valid_bd_phone(n): return bool(PHONE_REGEX.match(n))
@@ -372,7 +354,6 @@ def call_sent_api(phone):
     except Exception as e:
         log.error("sent: %s", e); return "❌ API সমস্যা"
 
-# ==================== 🆕 EXTRA TOOLS ====================
 def gen_qr_url(text):
     return f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={quote(text)}"
 
@@ -496,8 +477,7 @@ def extract_assets(html, base_url):
 
 def download_asset(url, out_path):
     try:
-        # SSL fully off via session + verify=False
-        r = _session.get(url, headers=HEADERS, timeout=20, stream=True, verify=False)
+        r = sget(url, headers=HEADERS, timeout=20, stream=True)
         if r.status_code >= 400: return False
         size = 0
         with open(out_path, "wb") as f:
@@ -519,10 +499,8 @@ def scrape_site(url, workdir):
     out = {"url": url, "title": "", "html_len": 0,
            "assets": {"css":[],"js":[],"img":[],"fonts":[],"videos":[]},
            "failed": [], "saved_files": []}
-    # main fetch — full SSL bypass
     try:
-        r = _session.get(url, headers=HEADERS, timeout=15,
-                         allow_redirects=True, verify=False)
+        r = sget(url, headers=HEADERS, timeout=15)
         if r.status_code >= 400:
             out["error"] = f"HTTP {r.status_code}"; return out
         body = r.text
@@ -594,7 +572,7 @@ def intel_report(domain):
         out["ssl"] = {"valid": False, "error": str(e)[:80]}
 
     try:
-        r = rget(base, headers=HEADERS, timeout=12)
+        r = sget(base, headers=HEADERS, timeout=12)
         out["http"] = {"status": r.status_code, "final": r.url,
                        "server": r.headers.get("Server","N/A")}
     except Exception as e:
@@ -603,7 +581,7 @@ def intel_report(domain):
     tech = set()
     if "nginx" in str(out.get("http",{}).get("server","")).lower(): tech.add("Nginx")
     try:
-        body = rget(base, headers=HEADERS, timeout=10).text.lower()
+        body = sget(base, headers=HEADERS, timeout=10).text.lower()
         for kw, name in [("wp-content","WordPress"),("_next/","Next.js"),
                          ("jquery","jQuery"),("bootstrap","Bootstrap"),
                          ("tailwind","Tailwind"),("react","React"),
@@ -688,7 +666,8 @@ STATS = {"started": time.time(), "messages_received": 0, "messages_sent": 0,
          "ai_calls": 0, "ai_errors": 0, "sent_calls": 0, "errors": 0,
          "scrapes": 0, "intel": 0, "bin_gen": 0, "bin_check": 0,
          "tempmail": 0, "qr": 0, "short": 0, "hash": 0, "b64": 0,
-         "pass_gen": 0, "dns": 0, "whois": 0, "ip": 0}
+         "pass_gen": 0, "dns": 0, "whois": 0, "ip": 0,
+         "send_fail": 0}
 
 def log_event(kind, data):
     WEBHOOK_LOG.append({"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -700,7 +679,7 @@ app = Flask(__name__)
 
 @app.route("/", methods=["GET"])
 def home():
-    return """<!DOCTYPE html><html><head><title>Maria Bot v10</title>
+    return """<!DOCTYPE html><html><head><title>Maria Bot v11</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body{margin:0;padding:50px 20px;background:linear-gradient(135deg,#0a0a1a,#1a0d1a);
@@ -712,10 +691,10 @@ a.btn{display:inline-block;margin-top:15px;padding:12px 24px;
       background:linear-gradient(135deg,#ff66b3,#ff3388);color:#fff;
       text-decoration:none;border-radius:8px;font-weight:bold}
 </style></head><body><div class="box">
-<h1>💕 Maria AI Bot v10</h1>
+<h1>💕 Maria AI Bot v11</h1>
 <p class="online">● ONLINE</p>
-<p>🔓 SSL Fully Bypassed</p>
-<p>📊 Sheets Robust</p>
+<p>🔒 SSL Smart Mode</p>
+<p>🧠 Memory + Sheets</p>
 <p>🧪 20+ Tools</p>
 <a class="btn" href="/debug">🔧 Debug</a>
 </div></body></html>""", 200
@@ -729,7 +708,7 @@ def health():
         "openrouter_set": bool(OPENROUTER_API_KEY.startswith("sk-or-")),
         "sheets": bool(_sheet_doc),
         "model_default": MODEL_DEFAULT,
-        "ssl_verify": False,
+        "ssl_mode": "smart (apis=True, scrape=False)",
         "stats": STATS,
     }), 200
 
@@ -779,7 +758,7 @@ h2{color:#00ccff;margin-top:30px;font-size:18px}
 # ==================== DEBUG ====================
 @app.route("/debug")
 def debug_page():
-    return Response("""<!DOCTYPE html><html><head><title>Debug v10</title>
+    return Response("""<!DOCTYPE html><html><head><title>Debug v11</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body{margin:0;padding:20px;background:#0d0d0d;color:#e0e0e0;font-family:monospace;font-size:14px}
@@ -800,7 +779,7 @@ a{color:#00ccff}
 .stat b{color:#ff66b3;font-size:22px;display:block}
 .stat span{color:#888;font-size:12px}
 </style></head><body>
-<h1>🔧 Debug v10</h1>
+<h1>🔧 Debug v11</h1>
 <h2>Stats</h2><div class="stats" id="stats">...</div>
 <h2>Config</h2><div id="config">...</div>
 <h2>Actions</h2>
@@ -829,6 +808,7 @@ function out(d){document.getElementById('output').textContent=
 async function loadStats(){const d=await api('/debug/stats');
   let h='';h+='<div class="stat"><b>'+d.uptime_h+'</b><span>Uptime</span></div>';
   h+='<div class="stat"><b>'+d.messages_received+'</b><span>Msg</span></div>';
+  h+='<div class="stat"><b>'+d.send_fail+'</b><span>SendFail</span></div>';
   h+='<div class="stat"><b>'+d.ai_calls+'</b><span>AI</span></div>';
   h+='<div class="stat"><b>'+d.bin_gen+'</b><span>Bin</span></div>';
   h+='<div class="stat"><b>'+d.scrapes+'</b><span>Scrape</span></div>';
@@ -839,7 +819,7 @@ async function loadConfig(){const d=await api('/debug/info');let h='';
   h+=card('Page Token',d.page_token_set,'len='+d.page_token_len);
   h+=card('OpenRouter',d.openrouter_key_set,'len='+d.openrouter_key_len);
   h+=card('Sheets',d.sheets_ready,d.sheets_ready?'Ready':'No');
-  h+=card('SSL Verify',false,'DISABLED');
+  h+=card('SSL',true,'Smart Mode');
   document.getElementById('config').innerHTML=h}
 function card(t,ok,d){const c=ok?'ok':'err';const b=ok?'<span class="status s-ok">OK</span>':'<span class="status s-err">MISS</span>';
   return '<div class="card '+c+'"><b>'+t+'</b> '+b+'<br><span class="k">'+d+'</span></div>'}
@@ -877,7 +857,7 @@ def dbg_info():
         "openrouter_key_len": len(OPENROUTER_API_KEY or ""),
         "model_default": MODEL_DEFAULT,
         "sheets_ready": bool(_sheet_doc),
-        "ssl_verify": False,
+        "ssl_mode": "smart",
         "memory_users": len(MEMORY),
     })
 
@@ -925,7 +905,6 @@ def dbg_sheets_test():
 
 @app.route("/debug/sheets-users-test")
 def dbg_sheets_users_test():
-    """Users tab debug — header + sample row দেখায়।"""
     if not _sheet_doc: return jsonify({"ok": False, "reason": "not connected"}), 200
     try:
         w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
@@ -939,6 +918,12 @@ def dbg_sheets_users_test():
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 200
+
+@app.route("/debug/last-send-error")
+def dbg_last_send_err():
+    """সর্বশেষ send fail এর ডিটেইল।"""
+    fails = [e for e in WEBHOOK_LOG if e["kind"] == "send_fail"]
+    return jsonify({"count": len(fails), "errors": fails[-5:]}), 200
 
 @app.route("/debug/log")
 def dbg_log():
@@ -988,7 +973,6 @@ def webhook():
                 user_text = message.get("text")
                 if not user_text or not user_text.strip(): continue
 
-                # user record (new user)
                 is_new = len(MEMORY.get(sender_id, [])) == 0
 
                 if not rate_ok(sender_id):
@@ -999,16 +983,13 @@ def webhook():
                 log.info("👤 [%s]: %s", sender_id, user_text[:200])
                 log_event("user_msg", {"from": sender_id, "text": user_text[:200]})
 
-                # Sheets: user record (every message, but upsert once)
                 try:
                     _sheet_upsert_user(
-                        sender_id,
-                        name="",  # no name available for Messenger PSID directly
+                        sender_id, name="",
                         joined=datetime.now().isoformat(),
                         last_seen=datetime.now().isoformat(),
                         uses=STATS["messages_received"],
-                        notes=_sheet_get_notes(sender_id),
-                    )
+                        notes=_sheet_get_notes(sender_id))
                 except Exception as e:
                     log.error("user sheet FAIL: %s", e)
 
@@ -1081,7 +1062,6 @@ def process_message(psid, text):
             return f"✅ Model: `{MODEL_ALLOWED[key]}`"
         return f"❌ Options: {', '.join(MODEL_ALLOWED.keys())}, default"
 
-    # Bulk bin check (multi-line)
     if "\n" in t and re.search(r"\d{10,}", t):
         return bulk_bin_check(psid, t)
 
@@ -1112,7 +1092,7 @@ def process_message(psid, text):
     m = re.match(r"^sent\s+(\S+)\s*$", tl)
     if m:
         phone = m.group(1)
-        if not is_valid_bd_phone(phone): return "❌ `01XXXXXXXXX` ফরম্যাটে দাও"
+        if not is_valid_bd_phone(phone): return "❌ `01XXXXXXXXX`"
         STATS["sent_calls"] += 1
         return f"📞 {phone}\n\n{call_sent_api(phone)[:1500]}"
 
@@ -1229,7 +1209,7 @@ def bulk_bin_check(psid, text):
 
 def bin_gen_flow(psid, binp, count):
     cards = gen_cards(binp, count)
-    if not cards: return "❌ ৬–১৯ ডিজিট BIN (x wildcard)"
+    if not cards: return "❌ ৬–১৯ ডিজিট BIN"
     STATS["bin_gen"] += 1
     _sheet_log(psid, "bin_gen", f"{binp} x{count}")
     _sheet_bin_history(psid, binp, count, cards[0]["card"])
@@ -1281,7 +1261,7 @@ def read_mail_flow(psid, idx):
         msgs = guerrilla_inbox(info["sid_token"])
         if i >= len(msgs): return "❌ নেই"
         m = guerrilla_read(info["sid_token"], msgs[i]["mail_id"])
-        if not m: return "❌ পড়া যায়নি"
+        if not m: return "❌"
         body = re.sub(r"<[^>]+>", "", m.get("mail_body") or "")[:1500]
         return (f"📧 {m.get('mail_from','?')}\n📌 {m.get('mail_subject','')}\n\n{body}")
     else:
@@ -1365,9 +1345,11 @@ def ask_ai(psid, user_message):
     STATS["ai_errors"] += 1
     return f"❌ AI সমস্যা ({last_err}) 💕"
 
-# ==================== FACEBOOK SEND ====================
+# ==================== FACEBOOK SEND (with debug) ====================
 def send_message(recipient_id, message_text):
-    if not len(PAGE_ACCESS_TOKEN) > 50: return False
+    if not len(PAGE_ACCESS_TOKEN) > 50:
+        log.error("PAGE_ACCESS_TOKEN invalid")
+        return False
     chunks = [message_text[i:i+1900] for i in range(0, len(message_text), 1900)]
     url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/messages"
     success = True
@@ -1377,11 +1359,25 @@ def send_message(recipient_id, message_text):
                       json={"recipient":{"id":recipient_id},
                             "messaging_type":"RESPONSE",
                             "message":{"text":chunk}}, timeout=30)
-            if r.status_code != 200:
+            log.info("FB send status: %s | to=%s", r.status_code, recipient_id)
+            if r.status_code == 200:
+                log.info("✅ SENT to %s", recipient_id)
+            else:
                 success = False
-                log.warning("SEND FAIL: %s", r.text[:200])
+                STATS["send_fail"] += 1
+                log.error("═" * 60)
+                log.error("❌ FB SEND FAIL — HTTP %s", r.status_code)
+                log.error("To PSID: %s", recipient_id)
+                log.error("Body: %s", r.text[:500])
+                log.error("═" * 60)
+                log_event("send_fail", {"status": r.status_code,
+                                        "to": recipient_id,
+                                        "body": r.text[:300]})
         except Exception as e:
-            success = False; log.error("FB: %s", e)
+            success = False
+            STATS["send_fail"] += 1
+            log.error("FB exception: %s", e)
+            log_event("send_fail", {"error": str(e)[:200], "to": recipient_id})
     return success
 
 def send_image(recipient_id, image_url, caption=""):
@@ -1412,12 +1408,12 @@ def test_send():
 # ==================== MAIN ====================
 def main():
     print("=" * 60)
-    print("💕 MARIA BOT v10 — Full Fixed (SSL + Sheets)")
+    print("💕 MARIA BOT v11 — SSL Smart + Send Debug")
     print("=" * 60)
     print(f"Page:      {'✅' if len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
     print(f"OpenRouter:{'✅' if OPENROUTER_API_KEY.startswith('sk-or-') else '❌'}")
     print(f"Sheets:    {'✅' if SHEETS_ID else '⚠️'}")
-    print(f"SSL verify: DISABLED (global)")
+    print(f"SSL mode:  Smart (APIs secure, scrape bypass)")
     print("=" * 60)
     os.makedirs("downloads", exist_ok=True)
     os.makedirs("db", exist_ok=True)
