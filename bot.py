@@ -49,7 +49,7 @@ REASONING_ENABLED = True
 # ==================== 📊 GOOGLE SHEETS ====================
 SHEETS_ENABLED = True
 SHEETS_CREDS_FILE = "service_account.json"
-SHEETS_ID = "1O0yNkWXNOKs8LJAbXfgIh7vg8VHH_zRNErbebAV1xQc"   # ← তোমার Google Sheet ID
+SHEETS_ID = "1NDX5xdyNOnxK4ag6n7dAyT4yLNqcfzT8WzlRR6q1gzE"   # ← তোমার Google Sheet ID
 SHEETS_TAB_USERS  = "Users"
 SHEETS_TAB_MEMORY = "Memory"
 SHEETS_TAB_LOGS   = "Logs"
