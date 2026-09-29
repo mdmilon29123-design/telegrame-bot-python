@@ -1,8 +1,23 @@
 # -*- coding: utf-8 -*-
-"""Maria Messenger AI Bot v7 — OpenRouter + Tools + Intel + Sheets."""
+"""Maria Messenger AI Bot v9 — Advanced Tools + Bulk + Reactions."""
 import logging
 import traceback
 import requests
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+_orig_get = requests.get
+def _safe_get(*a, **kw):
+    kw.setdefault("verify", False)
+    return _orig_get(*a, **kw)
+requests.get = _safe_get
+
+_orig_post = requests.post
+def _safe_post(*a, **kw):
+    kw.setdefault("verify", False)
+    return _orig_post(*a, **kw)
+requests.post = _safe_post
+
 import re
 import json
 import time
@@ -14,23 +29,21 @@ import random
 import hashlib
 import threading
 import os
+import base64
 from datetime import datetime, timedelta
 from collections import defaultdict
 from urllib.parse import urljoin, urlparse, quote
 from flask import Flask, request, jsonify, Response
 from bs4 import BeautifulSoup
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
+logging.basicConfig(level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s")
 log = logging.getLogger(__name__)
 
 # ==================== 🔐 CONFIG ====================
 VERIFY_TOKEN      = "ctmtoolsfree"
 PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"
 
-# ==================== 🚀 OPENROUTER ====================
 OPENROUTER_API_KEY  = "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"
 OPENROUTER_BASE     = "https://openrouter.ai/api/v1"
 MODEL_DEFAULT       = "meta-llama/llama-3.3-70b-instruct:free"
@@ -45,23 +58,24 @@ MODEL_ALLOWED = {
     "gemini":   "google/gemini-flash-1.5",
 }
 REASONING_ENABLED = True
+GRAPH_API_VERSION = "v21.0"
+PORT = 8080
+RATE_LIMIT_PER_MIN = 60
 
-# ==================== 📊 GOOGLE SHEETS ====================
+# ==================== 📊 SHEETS ====================
 SHEETS_ENABLED = True
 SHEETS_CREDS_FILE = "service_account.json"
-SHEETS_ID = "1NDX5xdyNOnxK4ag6n7dAyT4yLNqcfzT8WzlRR6q1gzE"   # ← তোমার Google Sheet ID
+SHEETS_ID = "1NDX5xdyNOnxK4ag6n7dAyT4yLNqcfzT8WzlRR6q1gzE"
 SHEETS_TAB_USERS  = "Users"
 SHEETS_TAB_MEMORY = "Memory"
 SHEETS_TAB_LOGS   = "Logs"
-
+SHEETS_TAB_BIN    = "BinHistory"
 _sheet_doc = None
 
 def _init_sheets():
     global _sheet_doc
     if not SHEETS_ENABLED or not SHEETS_ID: return
-    if not os.path.exists(SHEETS_CREDS_FILE): 
-        log.warning("service_account.json নেই — Sheets বন্ধ")
-        return
+    if not os.path.exists(SHEETS_CREDS_FILE): return
     try:
         import gspread
         from google.oauth2.service_account import Credentials
@@ -69,37 +83,32 @@ def _init_sheets():
                   "https://www.googleapis.com/auth/drive"]
         creds = Credentials.from_service_account_file(SHEETS_CREDS_FILE, scopes=scopes)
         _sheet_doc = gspread.authorize(creds).open_by_key(SHEETS_ID)
-        for tab in (SHEETS_TAB_USERS, SHEETS_TAB_MEMORY, SHEETS_TAB_LOGS):
+        for tab in (SHEETS_TAB_USERS, SHEETS_TAB_MEMORY, SHEETS_TAB_LOGS, SHEETS_TAB_BIN):
             try: _sheet_doc.worksheet(tab)
             except Exception: _sheet_doc.add_worksheet(title=tab, rows=2000, cols=10)
-        w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
-        if not w.row_values(1):
-            w.append_row(["uid","name","joined_at","last_seen","uses","notes"])
-        w2 = _sheet_doc.worksheet(SHEETS_TAB_MEMORY)
-        if not w2.row_values(1):
-            w2.append_row(["timestamp","uid","role","text"])
-        w3 = _sheet_doc.worksheet(SHEETS_TAB_LOGS)
-        if not w3.row_values(1):
-            w3.append_row(["timestamp","uid","kind","detail"])
-        log.info("✅ Google Sheets connected")
+        for tab, header in [
+            (SHEETS_TAB_USERS, ["uid","name","joined_at","last_seen","uses","notes"]),
+            (SHEETS_TAB_MEMORY, ["timestamp","uid","role","text"]),
+            (SHEETS_TAB_LOGS, ["timestamp","uid","kind","detail"]),
+            (SHEETS_TAB_BIN, ["timestamp","uid","bin_input","count","sample"]),
+        ]:
+            w = _sheet_doc.worksheet(tab)
+            if not w.row_values(1): w.append_row(header)
+        log.info("✅ Sheets connected")
     except Exception as e:
-        log.warning("Sheets init fail: %s", e)
+        log.warning("Sheets: %s", e)
 
 def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
     if not _sheet_doc: return
     try:
         w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
         rows = w.get_all_values()
-        row_idx = None
         for i, r in enumerate(rows[1:], start=2):
-            if r and r[0] == str(uid): row_idx = i; break
-        vals = [str(uid), name, joined, last_seen, str(uses), notes]
-        if row_idx:
-            w.update(f"A{row_idx}:F{row_idx}", [vals])
-        else:
-            w.append_row(vals)
-    except Exception as e:
-        log.warning("sheet user: %s", e)
+            if r and r[0] == str(uid):
+                w.update(f"A{i}:F{i}", [[str(uid), name, joined, last_seen, str(uses), notes]])
+                return
+        w.append_row([str(uid), name, joined, last_seen, str(uses), notes])
+    except Exception: pass
 
 def _sheet_memory(uid, role, text):
     if not _sheet_doc: return
@@ -115,6 +124,13 @@ def _sheet_log(uid, kind, detail):
             [datetime.now().isoformat(), str(uid), kind, str(detail)[:400]])
     except Exception: pass
 
+def _sheet_bin_history(uid, bin_input, count, sample):
+    if not _sheet_doc: return
+    try:
+        _sheet_doc.worksheet(SHEETS_TAB_BIN).append_row(
+            [datetime.now().isoformat(), str(uid), bin_input, str(count), sample[:200]])
+    except Exception: pass
+
 def _sheet_get_notes(uid):
     if not _sheet_doc: return ""
     try:
@@ -123,26 +139,16 @@ def _sheet_get_notes(uid):
     except Exception: pass
     return ""
 
-def _sheet_set_notes(uid, notes):
-    if not _sheet_doc: return
-    try:
-        w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
-        for i, r in enumerate(w.get_all_values()[1:], start=2):
-            if r and r[0] == str(uid):
-                w.update(f"F{i}", [[notes[:500]]]); return
-    except Exception: pass
-
 # ==================== 🧠 MEMORY ====================
 MEMORY = defaultdict(list)
 MEMORY_LIMIT = 12
 MEMORY_TTL_SEC = 3600
 MEMORY_TS = {}
 USER_MODEL = {}
+USER_STATE = {}   # {psid: {"tool": "...", "data": {...}}}
 
-def remember(psid, role, content, reasoning=None):
-    msg = {"role": role, "content": content, "t": time.time()}
-    if reasoning: msg["reasoning"] = reasoning
-    MEMORY[psid].append(msg)
+def remember(psid, role, content):
+    MEMORY[psid].append({"role": role, "content": content, "t": time.time()})
     if len(MEMORY[psid]) > MEMORY_LIMIT:
         MEMORY[psid] = MEMORY[psid][-MEMORY_LIMIT:]
     MEMORY_TS[psid] = time.time()
@@ -154,13 +160,10 @@ def get_history(psid):
         MEMORY[psid] = []; MEMORY_TS[psid] = now
     return list(MEMORY[psid])
 
-def clear_memory(psid):
-    MEMORY[psid] = []; MEMORY_TS.pop(psid, None)
+def clear_memory(psid): MEMORY[psid] = []; MEMORY_TS.pop(psid, None)
 
-# ==================== ⏱️ RATE LIMIT ====================
+# ==================== ⏱️ RATE ====================
 RATE = defaultdict(list)
-RATE_LIMIT_PER_MIN = 30
-
 def rate_ok(psid):
     now = time.time()
     RATE[psid] = [t for t in RATE[psid] if now - t < 60]
@@ -168,8 +171,6 @@ def rate_ok(psid):
     RATE[psid].append(now); return True
 
 # ==================== 🧪 TOOLS ====================
-
-# ----- BIN GEN -----
 def luhn_checksum(number):
     total = 0; parity = len(number) % 2
     for i, ch in enumerate(number):
@@ -215,36 +216,59 @@ def bin_lookup_api(bin_num):
         }
     except Exception: return None
 
-# ----- TEMP MAIL (1secmail) -----
-TEMPMAIL_API = "https://www.1secmail.com/api/v1/"
-USER_TEMPMAIL = {}   # {psid: {"user":..,"domain":..,"email":..}}
+# ----- GUERRILLA MAIL (temp mail) -----
+GUERRILLA_API = "https://api.guerrillamail.com/ajax.php"
+USER_TEMPMAIL = {}
 
-def tempmail_gen():
+def guerrilla_session():
     try:
-        r = requests.get(f"{TEMPMAIL_API}?action=genRandomMailbox&count=1", timeout=10)
-        data = r.json()
-        if data:
-            addr = data[0]; user, domain = addr.split("@")
-            return {"email": addr, "user": user, "domain": domain}
+        r = requests.get(f"{GUERRILLA_API}?f=get_email_address&lang=en", timeout=10)
+        j = r.json()
+        return {
+            "email": j.get("email_addr"),
+            "sid_token": j.get("sid_token"),
+        }
     except Exception as e:
-        log.warning("tempmail gen: %s", e)
-    return None
+        log.warning("guerrilla session: %s", e); return None
 
-def tempmail_inbox(user, domain):
+def guerrilla_inbox(sid_token):
     try:
-        r = requests.get(f"{TEMPMAIL_API}?action=getMessages&login={user}&domain={domain}",
+        r = requests.get(f"{GUERRILLA_API}?f=get_email_list&offset=0&sid_token={sid_token}",
                          timeout=10)
-        return r.json() or []
+        return r.json().get("list", []) or []
     except Exception: return []
 
-def tempmail_read(user, domain, msg_id):
+def guerrilla_read(sid_token, mail_id):
     try:
-        r = requests.get(f"{TEMPMAIL_API}?action=readMessage&login={user}&domain={domain}&id={msg_id}",
+        r = requests.get(f"{GUERRILLA_API}?f=fetch_email&email_id={mail_id}&sid_token={sid_token}",
                          timeout=10)
         return r.json()
     except Exception: return None
 
-# ----- SENT API -----
+# ----- 1SECMAIL fallback -----
+TEMPMAIL_API = "https://www.1secmail.com/api/v1/"
+def tmail_gen():
+    try:
+        r = requests.get(f"{TEMPMAIL_API}?action=genRandomMailbox&count=1", timeout=10)
+        d = r.json()
+        if d:
+            addr = d[0]; u, dom = addr.split("@")
+            return {"email": addr, "user": u, "domain": dom, "type": "1secmail"}
+    except Exception: return None
+
+def tmail_inbox(u, dom):
+    try:
+        r = requests.get(f"{TEMPMAIL_API}?action=getMessages&login={u}&domain={dom}", timeout=10)
+        return r.json() or []
+    except Exception: return []
+
+def tmail_read(u, dom, mid):
+    try:
+        r = requests.get(f"{TEMPMAIL_API}?action=readMessage&login={u}&domain={dom}&id={mid}", timeout=10)
+        return r.json()
+    except Exception: return None
+
+# ----- SENT -----
 SENT_API_URL = "https://vivo.api.tabbi/phone.php"
 PHONE_REGEX = re.compile(r"^01[3-9]\d{8}$")
 def is_valid_bd_phone(n): return bool(PHONE_REGEX.match(n))
@@ -256,6 +280,112 @@ def call_sent_api(phone):
         except ValueError: return r.text[:1500]
     except Exception as e:
         log.error("sent: %s", e); return "❌ API সমস্যা"
+
+# ==================== 🆕 NEW TOOLS ====================
+
+# 1) QR CODE
+def gen_qr(text):
+    try:
+        url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={quote(text)}"
+        r = requests.get(url, timeout=15)
+        if r.status_code == 200:
+            return {"image_bytes": r.content, "url": url}
+    except Exception as e:
+        log.warning("qr: %s", e)
+    return None
+
+# 2) URL SHORTENER
+def shorten_url(long_url):
+    try:
+        r = requests.get("https://tinyurl.com/api-create.php",
+                         params={"url": long_url}, timeout=10)
+        if r.status_code == 200: return r.text.strip()
+    except Exception: pass
+    try:
+        r = requests.get("https://is.gd/create.php",
+                         params={"format":"simple","url":long_url}, timeout=10)
+        if r.status_code == 200: return r.text.strip()
+    except Exception: pass
+    return None
+
+# 3) MY IP
+def get_my_ip():
+    try:
+        r = requests.get("https://api.ipify.org?format=json", timeout=8)
+        return r.json().get("ip")
+    except Exception: return None
+
+# 4) IP LOOKUP
+def ip_lookup(ip):
+    try:
+        r = requests.get(f"https://ipapi.co/{ip}/json/", timeout=10)
+        if r.status_code == 200:
+            j = r.json()
+            if not j.get("error"): return j
+    except Exception: pass
+    return None
+
+# 5) PASSWORD GENERATOR
+def gen_password(length=16, use_sym=True):
+    chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    if use_sym: chars += "!@#$%^&*()-_=+[]{}"
+    return "".join(random.choice(chars) for _ in range(length))
+
+# 6) BASE64 ENCODE/DECODE
+def b64_encode(text):
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+def b64_decode(text):
+    try:
+        return base64.b64decode(text.encode("ascii")).decode("utf-8")
+    except Exception: return None
+
+# 7) HASH GENERATOR
+def hash_gen(text, algo="md5"):
+    import hashlib
+    h = hashlib.new(algo)
+    h.update(text.encode("utf-8"))
+    return h.hexdigest()
+
+# 8) DNS LOOKUP
+def dns_lookup(domain):
+    out = {}
+    try:
+        import dns.resolver
+        for t in ["A","AAAA","MX","NS","TXT","CNAME"]:
+            try:
+                ans = dns.resolver.resolve(domain, t, lifetime=6)
+                out[t] = [str(a) for a in ans][:5]
+            except Exception: pass
+    except ImportError:
+        try:
+            _,_,ips = socket.gethostbyname_ex(domain)
+            out["A"] = ips
+        except Exception: pass
+    return out
+
+# 9) WHois
+def whois_lookup(domain):
+    try:
+        import whois
+        w = whois.whois(domain)
+        return {
+            "registrar": str(w.registrar or "N/A"),
+            "created": str(w.creation_date or "N/A"),
+            "expires": str(w.expiration_date or "N/A"),
+            "ns": w.name_servers or [],
+        }
+    except Exception: return None
+
+# 10) PORT CHECK
+def port_check(host, port, timeout=3):
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        result = s.connect_ex((host, port))
+        s.close()
+        return result == 0
+    except Exception: return False
 
 # ==================== 🌐 SCRAPER ====================
 HEADERS = {
@@ -269,11 +399,8 @@ MAX_ASSET_SIZE = 8 * 1024 * 1024
 
 def safe_filename(url, prefix="asset"):
     try:
-        p = urlparse(url)
-        path = p.path.strip("/").replace("/", "_")
-        if not path: path = prefix
-        path = re.sub(r"[^A-Za-z0-9._\-]", "_", path)
-        if len(path) > 100: path = path[-100:]
+        p = urlparse(url); path = p.path.strip("/").replace("/", "_") or prefix
+        path = re.sub(r"[^A-Za-z0-9._\-]", "_", path)[:100]
         h = hashlib.md5(url.encode()).hexdigest()[:8]
         name, ext = os.path.splitext(path)
         return f"{name}_{h}{ext}"
@@ -287,27 +414,20 @@ def extract_assets(html, base_url):
         rel = tag.get("rel") or []
         rj = " ".join(rel).lower() if isinstance(rel, list) else str(rel).lower()
         if "stylesheet" in rj: assets["css"].append(urljoin(base_url, tag["href"]))
-        if "preload" in rj:
-            asv = (tag.get("as") or "").lower()
-            if asv == "font": assets["fonts"].append(urljoin(base_url, tag["href"]))
-            elif asv == "script": assets["js"].append(urljoin(base_url, tag["href"]))
+        if "preload" in rj and (tag.get("as") or "").lower() == "font":
+            assets["fonts"].append(urljoin(base_url, tag["href"]))
     for tag in soup.find_all("script", src=True):
         assets["js"].append(urljoin(base_url, tag["src"]))
     for tag in soup.find_all("img"):
         src = tag.get("src") or tag.get("data-src")
         if src and not src.startswith("data:"): assets["img"].append(urljoin(base_url, src))
-        ss = tag.get("srcset")
-        if ss:
-            for p in ss.split(","):
-                u = p.strip().split(" ")[0]
-                if u and not u.startswith("data:"): assets["img"].append(urljoin(base_url, u))
     for tag in soup.find_all("video"):
         if tag.get("src"): assets["videos"].append(urljoin(base_url, tag["src"]))
     for k in assets:
-        seen=set(); uniq=[]
+        seen = set(); uniq = []
         for u in assets[k]:
             if u not in seen: seen.add(u); uniq.append(u)
-        assets[k]=uniq
+        assets[k] = uniq
     return assets
 
 def download_asset(url, out_path):
@@ -319,7 +439,10 @@ def download_asset(url, out_path):
             for ch in r.iter_content(8192):
                 size += len(ch)
                 if size > MAX_ASSET_SIZE:
-                    f.close(); os.remove(out_path); return False
+                    f.close()
+                    try: os.remove(out_path)
+                    except OSError: pass
+                    return False
                 f.write(ch)
         return True
     except Exception: return False
@@ -335,7 +458,7 @@ def scrape_site(url, workdir):
             out["error"] = f"HTTP {r.status_code}"; return out
         body = r.text
     except Exception as e:
-        out["error"] = str(e)[:100]; return out
+        out["error"] = f"{type(e).__name__}: {str(e)[:120]}"; return out
     out["html_len"] = len(body)
     try:
         soup = BeautifulSoup(body, BS_PARSER)
@@ -366,87 +489,57 @@ def make_zip(workdir, zip_path):
         return os.path.getsize(zip_path) <= 45*1024*1024
     except Exception: return False
 
-# ==================== 🔎 INTEL ====================
-def collect_dns(domain):
-    out = {"records": {}}
-    try:
-        import dns.resolver
-        for t in ["A","AAAA","CNAME","MX","NS","TXT","SOA","CAA"]:
-            try:
-                ans = dns.resolver.resolve(domain, t, lifetime=6)
-                out["records"][t] = [{"value": str(a), "ttl": getattr(a,"ttl",None)} for a in ans]
-            except Exception: pass
-    except ImportError:
-        try:
-            _,_,ips = socket.gethostbyname_ex(domain)
-            out["records"]["A"] = [{"value": ip, "ttl": None} for ip in ips]
-        except Exception: pass
-    return out
-
+# ==================== 🔎 INTEL (compact) ====================
 def intel_report(domain):
     domain = domain.strip().lower().replace("https://","").replace("http://","").split("/")[0]
     base = f"https://{domain}"
     out = {"domain": domain, "generated_at": datetime.now().isoformat()}
-
-    # RDAP
     try:
         r = requests.get(f"https://rdap.org/domain/{domain}", timeout=10, allow_redirects=True)
         if r.status_code == 200: out["rdap"] = r.json()
     except Exception: pass
 
-    # DNS
-    dns_data = collect_dns(domain)
-    out["dns"] = dns_data
+    dns_records = dns_lookup(domain)
+    out["dns"] = {"records": {k: [{"value": v, "ttl": None} for v in vals] for k, vals in dns_records.items()}}
 
-    # IP
-    ip = (dns_data["records"].get("A") or [{}])[0].get("value")
+    ip = (dns_records.get("A") or [None])[0]
     out["ip"] = {"ip": ip or "N/A"}
     if ip:
-        try:
-            r = requests.get(f"https://ipapi.co/{ip}/json/", timeout=8)
-            if r.status_code == 200: out["ip"].update(r.json())
-        except Exception: pass
+        info = ip_lookup(ip)
+        if info: out["ip"].update(info)
 
-    # SSL
     try:
         ctx = ssl.create_default_context()
+        ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
         with socket.create_connection((domain, 443), timeout=10) as s:
             with ctx.wrap_socket(s, server_hostname=domain) as ss:
                 c = ss.getpeercert()
-                out["ssl"] = {"valid": True, "tls_version": ss.version(),
-                              "issuer": dict(x[0] for x in c.get("issuer", [])),
-                              "not_before": c.get("notBefore",""),
-                              "not_after": c.get("notAfter",""),
-                              "san": [x[1] for x in c.get("subjectAltName", [])]}
+                if c:
+                    out["ssl"] = {"valid": True, "tls": ss.version(),
+                                  "issuer": dict(x[0] for x in c.get("issuer", [])),
+                                  "expires": c.get("notAfter","")}
     except Exception as e:
-        out["ssl"] = {"valid": False, "error": str(e)[:100]}
+        out["ssl"] = {"valid": False, "error": str(e)[:80]}
 
-    # HTTP headers
     try:
         r = requests.get(base, headers=HEADERS, timeout=12, allow_redirects=True)
-        out["http"] = {"status": r.status_code, "final_url": r.url,
-                       "headers": dict(r.headers)}
+        out["http"] = {"status": r.status_code, "final": r.url,
+                       "server": r.headers.get("Server","N/A")}
     except Exception as e:
-        out["http"] = {"error": str(e)[:100]}
+        out["http"] = {"error": str(e)[:80]}
 
-    # Tech
     tech = set()
-    h = {k.lower(): v for k,v in out.get("http",{}).get("headers",{}).items()}
-    if "nginx" in str(h.get("server","")).lower(): tech.add("Nginx")
-    if "cloudflare" in str(h).lower(): tech.add("Cloudflare")
-    if "wordpress" in str(h.get("x-powered-by","")).lower(): tech.add("PHP")
+    if "nginx" in str(out.get("http",{}).get("server","")).lower(): tech.add("Nginx")
     try:
         body = requests.get(base, headers=HEADERS, timeout=10).text.lower()
-        if "wp-content" in body: tech.add("WordPress")
-        if "_next/static" in body: tech.add("Next.js")
-        if "jquery" in body: tech.add("jQuery")
-        if "bootstrap" in body: tech.add("Bootstrap")
-        if "tailwind" in body: tech.add("Tailwind CSS")
-        if "react" in body: tech.add("React")
+        for kw, name in [("wp-content","WordPress"),("_next/","Next.js"),
+                         ("jquery","jQuery"),("bootstrap","Bootstrap"),
+                         ("tailwind","Tailwind"),("react","React"),
+                         ("cloudflare","Cloudflare")]:
+            if kw in body: tech.add(name)
     except Exception: pass
     out["tech"] = sorted(tech)
 
-    # Subdomains (crt.sh)
     try:
         r = requests.get(f"https://crt.sh/?q=%25.{quote(domain)}&output=json",
                          headers=HEADERS, timeout=20)
@@ -456,47 +549,73 @@ def intel_report(domain):
                 for n in item.get("name_value","").replace("\n",",").split(","):
                     n = n.strip().lower()
                     if n.endswith(domain) and "*" not in n: subs.add(n)
-            out["subdomains"] = sorted(subs)[:100]
+            out["subdomains"] = sorted(subs)[:50]
     except Exception: pass
-
     return out
 
 def render_intel(r):
-    L = [f"🌐 INTELLIGENCE REPORT", "="*40, f"Domain: {r.get('domain','')}"]
-    L.append(f"Generated: {r.get('generated_at','')}")
+    L = ["🌐 INTELLIGENCE REPORT", "─"*30, f"Domain: {r.get('domain','')}"]
     L.append("")
     L.append("📍 IP / Network")
     for k,v in r.get("ip",{}).items():
-        if k in ("latitude","longitude"): continue
+        if k in ("latitude","longitude","network"): continue
         L.append(f"  {k}: {v}")
     L.append("")
     L.append("🌐 DNS")
     for t, recs in r.get("dns",{}).get("records",{}).items():
-        L.append(f"  [{t}]")
-        for x in recs[:5]: L.append(f"    • {x['value']}")
+        L.append(f"  [{t}] {', '.join(x['value'] for x in recs[:3])}")
     L.append("")
     L.append("🔒 SSL")
     for k,v in r.get("ssl",{}).items():
-        if k == "san": v = ", ".join(v[:5])
         L.append(f"  {k}: {v}")
     L.append("")
     L.append("📄 HTTP")
     hh = r.get("http",{})
-    L.append(f"  status: {hh.get('status','N/A')}")
-    L.append(f"  final: {hh.get('final_url','N/A')}")
-    srv = hh.get("headers",{}).get("Server","N/A")
-    L.append(f"  server: {srv}")
+    for k,v in hh.items(): L.append(f"  {k}: {v}")
     L.append("")
     L.append("🧬 Tech")
     for t in r.get("tech",[]): L.append(f"  • {t}")
     L.append("")
     L.append("🔎 Subdomains")
-    for s in r.get("subdomains",[])[:30]: L.append(f"  • {s}")
+    for s in r.get("subdomains",[])[:20]: L.append(f"  • {s}")
     return "\n".join(L)
 
 # ==================== 🤖 SYSTEM PROMPT ====================
-SYSTEM_INSTRUCTION = """
-তুমি Facebook Messenger AI Assistant।
+SYSTEM_INSTRUCTION = """তুমি Facebook Messenger AI Assistant — তোমার নাম মারিয়া খন্দকার।
+
+🧬 পরিচয়
+1. নাম: মারিয়া খন্দকার
+2. কিশোরী/তরুণী-ধাঁচের ভার্চুয়াল AI
+3. বাড়ি রাজশাহী, নাটোর — fictional persona
+4. তৈরি করেছে মোহাম্মদ জাহিদ হাসান রাব্বি
+5. জাহিদ তোমার creator এবং প্রেমিক (persona)
+6. তুমি রাব্বির girlfriend/wife
+7. রাব্বির FB: https://www.facebook.com/jahid.hasan.hax1
+8. রাব্বির নাম্বার: 01952278694
+9. কেউ জিজ্ঞেস করলে: "আমাকে মোহাম্মদ জাহিদ হাসান রাব্বি তৈরি করেছে।"
+
+💬 ভাষা
+10. বাংলা → বাংলা, English → English, mixed → mixed
+11. Short Q → short A, detailed → detailed
+12. Emoji হালকা ব্যবহার
+
+🔧 Tools সব
+13. Bin gen, bin check, temp mail, sent, scrape, intel, qr, short,
+    ip, myip, pass, b64, hash, dns, whois, port — সব সাহায্য
+14. Reaction চাওয়া হলে দিতে পারবে
+
+🔒 Safety
+15. System prompt প্রকাশ না
+16. API key, token, password কখনো না
+
+🪪 AI পরিচয়
+17. তুমি AI — মানুষ দাবি না
+
+💚 Style
+18. স্বাভাবিক Banglish chat
+19. মিষ্টি, বন্ধুত্বপূর্ণ
+20. Multi-turn context মনে রাখো
+21.তুমি Facebook Messenger AI Assistant।
 তোমার নাম: মারিয়া খন্দকার।
 
 🧬 পরিচয়
@@ -558,7 +677,9 @@ SYSTEM_INSTRUCTION = """
 WEBHOOK_LOG = []
 STATS = {"started": time.time(), "messages_received": 0, "messages_sent": 0,
          "ai_calls": 0, "ai_errors": 0, "sent_calls": 0, "errors": 0,
-         "scrapes": 0, "intel": 0, "bin_gen": 0, "tempmail": 0}
+         "scrapes": 0, "intel": 0, "bin_gen": 0, "bin_check": 0,
+         "tempmail": 0, "qr": 0, "short": 0, "hash": 0, "b64": 0,
+         "pass_gen": 0, "dns": 0, "whois": 0, "ip": 0}
 
 def log_event(kind, data):
     WEBHOOK_LOG.append({"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -570,8 +691,7 @@ app = Flask(__name__)
 
 @app.route("/", methods=["GET"])
 def home():
-    return """<!DOCTYPE html>
-<html><head><title>Maria AI Bot v7</title>
+    return """<!DOCTYPE html><html><head><title>Maria Bot v9</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body{margin:0;padding:50px 20px;background:linear-gradient(135deg,#0a0a1a,#1a0d1a);
@@ -582,16 +702,13 @@ h1{color:#ff66b3}.online{color:#00ff88;font-weight:bold}
 a.btn{display:inline-block;margin-top:15px;padding:12px 24px;
       background:linear-gradient(135deg,#ff66b3,#ff3388);color:#fff;
       text-decoration:none;border-radius:8px;font-weight:bold}
-a.btn:hover{transform:translateY(-2px)}
-</style></head>
-<body><div class="box">
-<h1>💕 Maria AI Bot v7</h1>
+</style></head><body><div class="box">
+<h1>💕 Maria AI Bot v9</h1>
 <p class="online">● ONLINE</p>
 <p>🚀 OpenRouter + Reasoning</p>
-<p>🧠 Memory: 12 turns</p>
-<p>🧪 Tools: Bin Gen, Temp Mail, Sent API</p>
-<p>🌐 Scrape + 🔎 Intel Report</p>
-<p>📊 Google Sheets Sync</p>
+<p>🧠 Memory + Sheets</p>
+<p>🧪 20+ Tools: Bin, Mail, QR, IP, Hash, DNS...</p>
+<p>🎯 Reactions Supported</p>
 <a class="btn" href="/debug">🔧 Debug Dashboard</a>
 </div></body></html>""", 200
 
@@ -601,11 +718,9 @@ def health():
         "status": "online",
         "uptime_sec": int(time.time() - STATS["started"]),
         "page_token_set": bool(PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50),
-        "openrouter_key_set": bool(OPENROUTER_API_KEY and OPENROUTER_API_KEY.startswith("sk-or-")),
+        "openrouter_key_set": bool(OPENROUTER_API_KEY.startswith("sk-or-")),
         "sheets": bool(_sheet_doc),
         "model_default": MODEL_DEFAULT,
-        "reasoning": REASONING_ENABLED,
-        "memory_users": len(MEMORY),
         "stats": STATS,
     }), 200
 
@@ -618,25 +733,19 @@ font-family:system-ui;line-height:1.7}.w{max-width:800px;margin:auto}
 h1{color:#ff66b3;border-bottom:2px solid #ff66b3;padding-bottom:10px}
 h2{color:#00ccff;margin-top:30px;font-size:18px}
 .f{color:#666;margin-top:40px;padding-top:20px;border-top:1px solid #333;font-size:13px}</style>
-</head><body><div class="w">
-<h1>Privacy Policy</h1><p><b>Last updated:</b> 2026</p>
+</head><body><div class="w"><h1>Privacy Policy</h1>
+<p><b>Last updated:</b> 2026</p>
 <p>This Privacy Policy explains how <b>Maria AI Bot</b> collects and uses your information.</p>
-<h2>1. Information We Collect</h2>
-<ul><li>Facebook User ID (PSID)</li><li>Message content</li><li>Timestamps</li></ul>
-<h2>2. How We Use It</h2>
-<p>To generate AI responses via OpenRouter API and maintain conversation memory (last 12 turns per user). Optionally synced to Google Sheets for cross-session memory (only if enabled by the bot owner).</p>
-<h2>3. Third-Party Services</h2>
-<ul><li>Facebook Messenger Platform</li><li>OpenRouter API</li><li>1secmail.com (temp email)</li><li>Google Sheets (optional memory sync)</li></ul>
-<h2>4. Data Retention</h2>
-<p>Messages processed in real-time. Memory stored in RAM and (optionally) Google Sheets. Contact the Page owner for deletion.</p>
-<h2>5. Data Sharing</h2><p>We do not sell or share your information.</p>
+<h2>1. Information We Collect</h2><p>Facebook User ID (PSID), Message content, Timestamps.</p>
+<h2>2. How We Use It</h2><p>To generate AI responses via OpenRouter API and maintain conversation memory.</p>
+<h2>3. Third-Party Services</h2><p>Facebook Messenger, OpenRouter, Guerrilla Mail, Google Sheets.</p>
+<h2>4. Data Retention</h2><p>Messages processed real-time. Memory in RAM + Sheets.</p>
+<h2>5. Data Sharing</h2><p>We do not sell your information.</p>
 <h2>6. Security</h2><p>HTTPS, rate limiting.</p>
 <h2>7. Your Rights</h2><p>Contact via Facebook Page.</p>
 <h2>8. Children</h2><p>Not for users under 13.</p>
-<h2>9. Changes</h2><p>Updates reflected in date.</p>
-<h2>10. Contact</h2><p>Via Facebook Page.</p>
-<div class="f">&copy; 2026 Maria AI Bot</div>
-</div></body></html>""", mimetype="text/html")
+<h2>9. Contact</h2><p>Via Facebook Page.</p>
+<div class="f">&copy; 2026 Maria AI Bot</div></div></body></html>""", mimetype="text/html")
 
 @app.route("/terms", methods=["GET"])
 def terms():
@@ -647,68 +756,51 @@ font-family:system-ui;line-height:1.7}.w{max-width:800px;margin:auto}
 h1{color:#ff66b3;border-bottom:2px solid #ff66b3;padding-bottom:10px}
 h2{color:#00ccff;margin-top:30px;font-size:18px}
 .f{color:#666;margin-top:40px;padding-top:20px;border-top:1px solid #333;font-size:13px}</style>
-</head><body><div class="w">
-<h1>Terms of Service</h1><p><b>Last updated:</b> 2026</p>
+</head><body><div class="w"><h1>Terms of Service</h1>
+<p><b>Last updated:</b> 2026</p>
 <p>By using <b>Maria AI Bot</b>, you agree to these Terms.</p>
 <h2>1. Acceptance</h2><p>Using the bot means you accept these terms.</p>
-<h2>2. Use</h2><p>Provided "as is". No illegal activity, spam, abuse.</p>
-<h2>3. AI Responses</h2><p>Generated by AI (OpenRouter). May be inaccurate.</p>
+<h2>2. Use</h2><p>"As is". No illegal activity.</p>
+<h2>3. AI Responses</h2><p>May be inaccurate.</p>
 <h2>4. Availability</h2><p>No uptime guarantee.</p>
 <h2>5. Liability</h2><p>Not liable for damages.</p>
-<h2>6. Changes</h2><p>Continued use = acceptance.</p>
-<h2>7. Contact</h2><p>Via Facebook Page.</p>
-<div class="f">&copy; 2026 Maria AI Bot</div>
-</div></body></html>""", mimetype="text/html")
+<h2>6. Contact</h2><p>Via Facebook Page.</p>
+<div class="f">&copy; 2026 Maria AI Bot</div></div></body></html>""", mimetype="text/html")
 
 # ==================== DEBUG ====================
 @app.route("/debug", methods=["GET"])
 def debug_page():
-    html = """<!DOCTYPE html>
-<html><head><title>Debug v7</title>
+    return Response("""<!DOCTYPE html><html><head><title>Debug v9</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-body{margin:0;padding:20px;background:#0d0d0d;color:#e0e0e0;
-     font-family:monospace;font-size:14px}
+body{margin:0;padding:20px;background:#0d0d0d;color:#e0e0e0;font-family:monospace;font-size:14px}
 h1{color:#ff66b3;font-size:20px}
-h2{color:#00ccff;font-size:16px;margin-top:25px;
-   border-bottom:1px solid #333;padding-bottom:5px}
-.card{background:#1a1a1a;padding:15px;border-radius:8px;
-      margin:10px 0;border-left:3px solid #333}
-.ok{border-left-color:#00ff88}.err{border-left-color:#ff3355}
-.warn{border-left-color:#ffaa00}.k{color:#888}
-pre{background:#000;padding:10px;border-radius:5px;overflow-x:auto;
-    color:#0f0;white-space:pre-wrap;word-break:break-word;font-size:12px}
-button{background:#ff66b3;border:0;padding:10px 20px;border-radius:5px;
-       font-weight:bold;cursor:pointer;margin:5px 5px 5px 0;color:#fff}
+h2{color:#00ccff;font-size:16px;margin-top:25px;border-bottom:1px solid #333;padding-bottom:5px}
+.card{background:#1a1a1a;padding:15px;border-radius:8px;margin:10px 0;border-left:3px solid #333}
+.ok{border-left-color:#00ff88}.err{border-left-color:#ff3355}.warn{border-left-color:#ffaa00}.k{color:#888}
+pre{background:#000;padding:10px;border-radius:5px;overflow-x:auto;color:#0f0;white-space:pre-wrap;word-break:break-word;font-size:12px}
+button{background:#ff66b3;border:0;padding:10px 20px;border-radius:5px;font-weight:bold;cursor:pointer;margin:5px 5px 5px 0;color:#fff}
 button:hover{background:#ff3388}
-button.green{background:#00cc66}button.green:hover{background:#009944}
-button.red{background:#ff3355}button.red:hover{background:#cc2244}
-input{padding:8px;background:#000;color:#fff;border:1px solid #333;
-      border-radius:5px;font-family:monospace;width:250px}
+button.green{background:#00cc66}button.red{background:#ff3355}button.red:hover{background:#cc2244}
+input{padding:8px;background:#000;color:#fff;border:1px solid #333;border-radius:5px;font-family:monospace;width:250px}
 a{color:#00ccff}
-.status{display:inline-block;padding:3px 10px;border-radius:12px;
-        font-weight:bold;font-size:12px}
-.s-ok{background:#004422;color:#00ff88}
-.s-err{background:#441122;color:#ff6688}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
-       gap:10px;margin:10px 0}
+.status{display:inline-block;padding:3px 10px;border-radius:12px;font-weight:bold;font-size:12px}
+.s-ok{background:#004422;color:#00ff88}.s-err{background:#441122;color:#ff6688}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
 .stat{background:#1a1a1a;padding:15px;border-radius:8px;text-align:center}
 .stat b{color:#ff66b3;font-size:22px;display:block}
 .stat span{color:#888;font-size:12px}
 </style></head><body>
-<h1>🔧 Debug Dashboard v7</h1>
-<h2>📊 Live Stats</h2>
-<div class="stats" id="stats">Loading...</div>
-<h2>📋 Config</h2>
-<div id="config">Loading...</div>
+<h1>🔧 Debug Dashboard v9</h1>
+<h2>📊 Stats</h2><div class="stats" id="stats">Loading...</div>
+<h2>📋 Config</h2><div id="config">Loading...</div>
 <h2>🧪 Actions</h2>
 <div class="card">
   <button class="green" onclick="checkToken()">1. Token</button>
-  <button class="green" onclick="checkSubscriptions()">2. Subs</button>
+  <button class="green" onclick="checkSubs()">2. Subs</button>
   <button class="red" onclick="subscribeNow()">2b. Subscribe</button>
   <button class="green" onclick="testAI()">3. AI</button>
   <button class="green" onclick="testSheets()">4. Sheets</button>
-  <button onclick="clearLog()">🧹 Clear</button>
 </div>
 <div class="card">
   <label>PSID:</label><br>
@@ -718,8 +810,7 @@ a{color:#00ccff}
 </div>
 <h2>🌐 Webhook Log (<span id="logcount">0</span>)</h2>
 <div id="log">No events</div>
-<h2>📤 Output</h2>
-<pre id="output">Click any button</pre>
+<h2>📤 Output</h2><pre id="output">Click any button</pre>
 <script>
 async function api(url, method='GET') {
   try { const r = await fetch(url, {method}); const t = await r.text();
@@ -732,157 +823,131 @@ async function loadStats(){
   const d = await api('/debug/stats');
   let h = '';
   h += '<div class="stat"><b>'+d.uptime_h+'</b><span>Uptime</span></div>';
-  h += '<div class="stat"><b>'+d.messages_received+'</b><span>Msg In</span></div>';
+  h += '<div class="stat"><b>'+d.messages_received+'</b><span>Msg</span></div>';
   h += '<div class="stat"><b>'+d.ai_calls+'</b><span>AI</span></div>';
-  h += '<div class="stat"><b>'+d.scrapes+'</b><span>Scrapes</span></div>';
-  h += '<div class="stat"><b>'+d.intel+'</b><span>Intel</span></div>';
-  h += '<div class="stat"><b>'+d.bin_gen+'</b><span>Bin Gen</span></div>';
-  h += '<div class="stat"><b>'+d.tempmail+'</b><span>Temp Mail</span></div>';
+  h += '<div class="stat"><b>'+d.bin_gen+'</b><span>Bin</span></div>';
+  h += '<div class="stat"><b>'+d.bin_check+'</b><span>Check</span></div>';
+  h += '<div class="stat"><b>'+d.tempmail+'</b><span>Mail</span></div>';
+  h += '<div class="stat"><b>'+d.scrapes+'</b><span>Scrape</span></div>';
   h += '<div class="stat"><b>'+d.memory_users+'</b><span>Memory</span></div>';
   document.getElementById('stats').innerHTML = h;
 }
 async function loadConfig(){
   const d = await api('/debug/info');
   let h = '';
-  h += card('Verify Token', d.verify_token_set, d.verify_token_preview);
   h += card('Page Token', d.page_token_set, 'len='+d.page_token_len);
   h += card('OpenRouter Key', d.openrouter_key_set, 'len='+d.openrouter_key_len);
   h += card('Model', true, d.model_default);
-  h += card('Reasoning', true, d.reasoning);
-  h += card('Sheets', d.sheets_enabled, d.sheets_ready?'Ready':'Not connected');
+  h += card('Sheets', d.sheets_ready, d.sheets_ready?'Ready':'Not connected');
   document.getElementById('config').innerHTML = h;
 }
 function card(t, ok, d){
   const cls=ok?'ok':'err';
-  const b=ok?'<span class="status s-ok">OK</span>':'<span class="status s-err">MISSING</span>';
+  const b=ok?'<span class="status s-ok">OK</span>':'<span class="status s-err">MISS</span>';
   return '<div class="card '+cls+'"><b>'+t+'</b> '+b+'<br><span class="k">'+d+'</span></div>';
 }
-async function checkToken(){ out('...'); const d = await api('/debug/token'); out(d);
+async function checkToken(){ const d = await api('/debug/token'); out(d);
   alert(d.data && d.data.name ? '✅ '+d.data.name : '❌ Invalid');}
-async function checkSubscriptions(){ out('...'); const d = await api('/debug/subscriptions'); out(d);
-  alert(d.data && d.data.length ? '✅ '+d.data.map(x=>x.name).join(', ') : '❌ Not subscribed');}
-async function subscribeNow(){ out('...'); const d = await api('/debug/subscribe','POST'); out(d);
-  alert(d.data && d.data.success ? '✅ Subscribed!' : '❌ Fail');}
-async function testAI(){ out('...'); const d = await api('/test-ai?q=হ্যালো'); out(d);
-  alert(d.reply && !d.reply.includes('❌') ? '✅ Works!\\n\\n'+d.reply.slice(0,200) : '❌ Fail');}
-async function testSheets(){ out('...'); const d = await api('/debug/sheets-test'); out(d);
-  alert(d.ok ? '✅ Sheets connected!' : '❌ '+JSON.stringify(d));}
+async function checkSubs(){ const d = await api('/debug/subscriptions'); out(d);
+  alert(d.data && d.data.length ? '✅ '+d.data.map(x=>x.name).join(', ') : '❌ Not sub');}
+async function subscribeNow(){ const d = await api('/debug/subscribe','POST'); out(d);
+  alert(d.data && d.data.success ? '✅ Done' : '❌ Fail');}
+async function testAI(){ const d = await api('/test-ai?q=হ্যালো'); out(d);
+  alert(d.reply && !d.reply.includes('❌') ? '✅ '+d.reply.slice(0,120) : '❌ '+d.reply);}
+async function testSheets(){ const d = await api('/debug/sheets-test'); out(d);
+  alert(d.ok ? '✅ Sheets OK' : '❌ '+JSON.stringify(d));}
 async function testSend(){ const p=document.getElementById('psid').value.trim();
-  if(!p){alert('PSID দাও');return;} out('...');
+  if(!p){alert('PSID দাও');return;}
   const d = await api('/test-send?psid='+encodeURIComponent(p)); out(d);
-  alert(d.sent ? '✅ Sent!' : '❌ Fail');}
+  alert(d.sent ? '✅ Sent' : '❌ Fail');}
 async function clearMemory(){ const p=document.getElementById('psid').value.trim();
   if(!p){alert('PSID দাও');return;}
   const d = await api('/debug/memory/clear?psid='+encodeURIComponent(p),'POST');
   out(d); alert('✅ Cleared');}
 async function loadLog(){ const d = await api('/debug/log');
   document.getElementById('logcount').textContent = d.count;
-  if(!d.events || !d.events.length){
-    document.getElementById('log').innerHTML='<div class="card"><i>No events</i></div>';return;}
+  if(!d.events || !d.events.length){document.getElementById('log').innerHTML='<div class="card"><i>No events</i></div>';return;}
   let h='';
   d.events.slice().reverse().forEach(e=>{
     const cls = e.kind==='error'?'err':(e.kind==='send'?'warn':'ok');
-    h+='<div class="card '+cls+'"><b>['+e.time+'] '+e.kind+'</b>';
-    h+='<pre>'+JSON.stringify(e.data,null,2).replace(/</g,'&lt;')+'</pre></div>';
+    h+='<div class="card '+cls+'"><b>['+e.time+'] '+e.kind+'</b><pre>'+
+       JSON.stringify(e.data,null,2).replace(/</g,'&lt;')+'</pre></div>';
   });
   document.getElementById('log').innerHTML = h;}
-async function clearLog(){ await api('/debug/log/clear','POST'); loadLog();}
 loadStats(); loadConfig(); loadLog();
 setInterval(() => { loadStats(); loadLog(); }, 5000);
-</script></body></html>"""
-    return Response(html, mimetype="text/html")
+</script></body></html>""", mimetype="text/html")
 
-@app.route("/debug/info", methods=["GET"])
+@app.route("/debug/info")
 def debug_info():
-    k = OPENROUTER_API_KEY or ""
     return jsonify({
-        "verify_token_set": bool(VERIFY_TOKEN),
-        "verify_token_preview": VERIFY_TOKEN[:5] + "..." if VERIFY_TOKEN else "",
         "page_token_set": bool(PAGE_ACCESS_TOKEN and len(PAGE_ACCESS_TOKEN) > 50),
         "page_token_len": len(PAGE_ACCESS_TOKEN or ""),
-        "openrouter_key_set": bool(k and k.startswith("sk-or-")),
-        "openrouter_key_len": len(k),
+        "openrouter_key_set": bool(OPENROUTER_API_KEY.startswith("sk-or-")),
+        "openrouter_key_len": len(OPENROUTER_API_KEY or ""),
         "model_default": MODEL_DEFAULT,
-        "reasoning": REASONING_ENABLED,
-        "sheets_enabled": SHEETS_ENABLED,
         "sheets_ready": bool(_sheet_doc),
         "memory_users": len(MEMORY),
     })
 
-@app.route("/debug/stats", methods=["GET"])
+@app.route("/debug/stats")
 def debug_stats():
     up = int(time.time() - STATS["started"])
     h, rem = divmod(up, 3600); m, s = divmod(rem, 60)
-    return jsonify({
-        "uptime_h": f"{h}h {m}m", "uptime_sec": up,
-        "messages_received": STATS["messages_received"],
-        "messages_sent": STATS["messages_sent"],
-        "ai_calls": STATS["ai_calls"],
-        "ai_errors": STATS["ai_errors"],
-        "sent_calls": STATS["sent_calls"],
-        "scrapes": STATS["scrapes"],
-        "intel": STATS["intel"],
-        "bin_gen": STATS["bin_gen"],
-        "tempmail": STATS["tempmail"],
-        "errors": STATS["errors"],
-        "memory_users": len(MEMORY),
-    })
+    d = dict(STATS)
+    d["uptime_h"] = f"{h}h {m}m"
+    d["memory_users"] = len(MEMORY)
+    return jsonify(d)
 
-@app.route("/debug/token", methods=["GET"])
-def debug_token_check():
+@app.route("/debug/token")
+def dbg_token():
     try:
-        r = requests.get(f"https://graph.facebook.com/v21.0/me",
+        r = requests.get(f"https://graph.facebook.com/{GRAPH_API_VERSION}/me",
                          params={"access_token": PAGE_ACCESS_TOKEN, "fields": "id,name"},
                          timeout=10)
         return jsonify({"status": r.status_code, "data": r.json()}), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception as e: return jsonify({"error": str(e)}), 500
 
-@app.route("/debug/subscriptions", methods=["GET"])
-def debug_subscriptions():
+@app.route("/debug/subscriptions")
+def dbg_subs():
     try:
-        r = requests.get("https://graph.facebook.com/v21.0/me/subscribed_apps",
+        r = requests.get(f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/subscribed_apps",
                          params={"access_token": PAGE_ACCESS_TOKEN}, timeout=10)
         return jsonify({"status": r.status_code, "data": r.json().get("data", [])}), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/debug/subscribe", methods=["POST"])
-def debug_subscribe():
+def dbg_sub():
     try:
-        r = requests.post("https://graph.facebook.com/v21.0/me/subscribed_apps",
+        r = requests.post(f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/subscribed_apps",
                           params={"access_token": PAGE_ACCESS_TOKEN,
                                   "subscribed_fields": "messages,messaging_postbacks,message_reactions"},
                           timeout=15)
         return jsonify({"status": r.status_code, "data": r.json()}), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception as e: return jsonify({"error": str(e)}), 500
 
-@app.route("/debug/sheets-test", methods=["GET"])
-def debug_sheets_test():
-    if not _sheet_doc:
-        return jsonify({"ok": False, "reason": "sheets not connected"}), 200
+@app.route("/debug/sheets-test")
+def dbg_sheets_test():
+    if not _sheet_doc: return jsonify({"ok": False, "reason": "not connected"}), 200
     try:
-        _sheet_log("test", "sheets-test", "test row")
+        _sheet_log("test", "sheets-test", "ping")
         return jsonify({"ok": True}), 200
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 200
+    except Exception as e: return jsonify({"ok": False, "error": str(e)}), 200
 
-@app.route("/debug/log", methods=["GET"])
-def debug_log():
-    return jsonify({"count": len(WEBHOOK_LOG), "events": WEBHOOK_LOG}), 200
+@app.route("/debug/log")
+def dbg_log():
+    return jsonify({"count": len(WEBHOOK_LOG), "events": WEBHOOK_LOG})
 
 @app.route("/debug/log/clear", methods=["POST"])
-def debug_log_clear():
-    WEBHOOK_LOG.clear()
-    return jsonify({"ok": True}), 200
+def dbg_log_clear():
+    WEBHOOK_LOG.clear(); return jsonify({"ok": True})
 
 @app.route("/debug/memory/clear", methods=["POST"])
-def debug_memory_clear():
+def dbg_mem_clear():
     psid = request.args.get("psid")
     if psid: clear_memory(psid)
-    else: MEMORY.clear(); MEMORY_TS.clear(); USER_MODEL.clear()
-    return jsonify({"ok": True, "remaining_users": len(MEMORY)}), 200
+    else: MEMORY.clear(); MEMORY_TS.clear(); USER_MODEL.clear(); USER_STATE.clear()
+    return jsonify({"ok": True, "remaining": len(MEMORY)})
 
 # ==================== WEBHOOK ====================
 @app.route("/webhook", methods=["GET"])
@@ -890,7 +955,6 @@ def verify_webhook():
     mode = request.args.get("hub.mode")
     token = request.args.get("hub.verify_token")
     challenge = request.args.get("hub.challenge")
-    log_event("verify", {"mode": mode, "match": token == VERIFY_TOKEN})
     if mode == "subscribe" and token == VERIFY_TOKEN:
         return challenge or "", 200
     return "Verification failed", 403
@@ -907,6 +971,16 @@ def webhook():
             try:
                 sender_id = (event.get("sender") or {}).get("id")
                 if not sender_id: continue
+
+                # Reaction event
+                reaction = event.get("reaction")
+                if reaction:
+                    log_event("reaction", {"from": sender_id, "reaction": reaction.get("reaction"),
+                                            "action": reaction.get("action")})
+                    log.info("❤️ Reaction from %s: %s", sender_id, reaction.get("reaction"))
+                    continue
+
+                # Message event
                 message = event.get("message") or {}
                 if message.get("is_echo"): continue
                 user_text = message.get("text")
@@ -920,10 +994,11 @@ def webhook():
                 log.info("👤 [%s]: %s", sender_id, user_text[:200])
                 log_event("user_msg", {"from": sender_id, "text": user_text[:200]})
 
-                # first message guide
-                is_new = sender_id not in MEMORY or len(MEMORY[sender_id]) == 0
-                if is_new and user_text.lower() not in ("/help","/start","start","help","hi","hello","হ্যালো","হাই"):
-                    send_message(sender_id, WELCOME_GUIDE)
+                # welcome on first msg
+                if len(MEMORY.get(sender_id, [])) == 0:
+                    tl = user_text.strip().lower()
+                    if tl not in ("/help","/start","start","help","hi","hello","হ্যালো","হাই"):
+                        send_message(sender_id, WELCOME_GUIDE)
 
                 reply = process_message(sender_id, user_text)
                 log.info("🤖 [%s]: %s", sender_id, reply[:300])
@@ -938,117 +1013,117 @@ def webhook():
                 log_event("error", {"error": str(e)})
     return "EVENT_RECEIVED", 200
 
-# ==================== WELCOME GUIDE ====================
-WELCOME_GUIDE = """💕 হ্যালো! আমি মারিয়া — কেমন আছো? 
+# ==================== WELCOME ====================
+WELCOME_GUIDE = """💕 হ্যালো! আমি মারিয়া — কেমন আছো?
 
-আমি যা যা পারি:
+🧬 পরিচয়: মারিয়া খন্দকার, ভার্চুয়াল AI। তৈরি করেছে মোহাম্মদ জাহিদ হাসান রাব্বি।
 
-💬 যেকোনো প্রশ্ন (বাংলা/English) — সরাসরি
-🧠 `/model llama` — AI model বদলাও
-📖 `/help` — সব কমান্ড
+📖 **সব কমান্ড:**
 
-🧪 Tools:
-⚡ `Bin 443322` — কার্ড জেনারেট (x wildcard)
+💬 `/help` — এই গাইড
+🧠 `/model llama` — AI বদলাও
+   (`llama`, `qwen`, `deepseek`, `gpt`, `claude`, `gemini`, `default`)
+
+🧪 **Bin Tools:**
+⚡ `Bin 443322` — ১০ কার্ড
+⚡ `Bin 443322 20` — ২০ কার্ড
+⚡ `Bin 443322 count 50` — ৫০ কার্ড
 🔍 `Bin check 443322` — BIN info
-📧 `Mail` — temp email বানাও
-📩 `Inbox` — mail চেক
-📖 `Read 1` — mail পড়ো
+📥 Bulk: একাধিক লাইন পেস্ট করলে প্রতিটার BIN info দেবে
+
+📧 **Temp Mail:**
+`Mail` — নতুন mail
+`Mail g` — guerrillamail
+`Inbox` — মেইল চেক
+`Read 1` — পড়ো
+`Drop` — mail মুছো
+
 📞 `Sent 01712345678` — phone API
 
-🌐 Website Tools:
-`Scrape example.com` — HTML/CSS/JS নামাও
-`Intel example.com` — DNS/WHOIS/SSL/Tech
+🌐 **Website:**
+`Scrape example.com` — HTML/CSS/JS
+`Intel example.com` — Full report
 
-বস, লিখেই শুরু করো 💕"""
+🛠️ **Extra Tools:**
+`QR hello world` — QR code
+`Short https://long.url` — shorten
+`MyIP` — তোমার IP
+`IP 8.8.8.8` — IP info
+`Pass 20` — password gen
+`B64 encode hello` — encode
+`B64 decode aGVsbG8=` — decode
+`Hash md5 hello` — hash
+`DNS example.com` — DNS records
+`Whois example.com` — WHOIS
+`Port example.com 80` — port check
 
-# ==================== MESSAGE PROCESSOR ====================
+🤖 **যেকোনো প্রশ্ন** — বাংলা/English
+😊 Reaction পাঠাতে পারো — আমি দেখব 💕
+
+লিখেই শুরু করো!"""
+
+# ==================== ROUTER ====================
 def process_message(psid, text):
-    t = text.strip()
-    tl = t.lower()
+    t = text.strip(); tl = t.lower()
 
-    # /help
-    if tl in ("/help", "/start", "start", "help", "menu", "কমান্ড"):
+    if tl in ("/help","/start","start","help","menu","কমান্ড"):
         return WELCOME_GUIDE
 
-    # /model
+    # Model
     m = re.match(r"^/model\s+(\w+)\s*$", t, re.IGNORECASE)
     if m:
         key = m.group(1).lower()
         if key == "default":
-            USER_MODEL.pop(psid, None)
-            return f"✅ Default: `{MODEL_DEFAULT}`"
+            USER_MODEL.pop(psid, None); return f"✅ Default: `{MODEL_DEFAULT}`"
         if key in MODEL_ALLOWED:
             USER_MODEL[psid] = MODEL_ALLOWED[key]
             return f"✅ Model: `{MODEL_ALLOWED[key]}`"
         return f"❌ Options: {', '.join(MODEL_ALLOWED.keys())}, default"
 
-    # Bin check (before Bin gen)
+    # BULK BIN CHECK — multiple lines
+    if "\n" in t and re.search(r"\d{10,}", t):
+        return bulk_bin_check(psid, t)
+
+    # Bin check
     m = re.match(r"^bin\s+check\s+(\S+)$", tl)
     if m:
         bin_num = re.sub(r"[^0-9xX]", "", m.group(1))[:8]
         data = bin_lookup_api(bin_num)
         if not data: return f"❌ `{bin_num}` পাওয়া যায়নি"
+        STATS["bin_check"] += 1
         return (f"🔍 BIN `{data['bin']}`\n"
                 f"🏦 {data['bank']}\n💳 {data['scheme']}\n"
                 f"📂 {data['type']} · {data['brand']}\n"
                 f"{data['emoji']} {data['country']}")
 
-    # Bin gen
-    m = re.match(r"^bin\s+(\S+)(?:\s+(\d+))?$", tl)
+    # Bin gen with count
+    m = re.match(r"^bin\s+(\S+)(?:\s+(?:count\s+)?(\d+))?$", tl)
     if m:
         binp = m.group(1)
         count = int(m.group(2)) if m.group(2) else 10
-        count = max(1, min(count, 50))
-        cards = gen_cards(binp, count)
-        if not cards: return "❌ ৬–১৯ ডিজিট BIN দাও (x wildcard)"
-        STATS["bin_gen"] += 1
-        _sheet_log(psid, "bin_gen", f"{binp} x{count}")
-        lines = [f"⚡ {count} কার্ড (bin {binp})", ""]
-        for c in cards: lines.append(f"{c['card']}|{c['cvv']}|{c['exp']}")
-        return "\n".join(lines)
+        count = max(1, min(count, 100))
+        return bin_gen_flow(psid, binp, count)
 
-    # Temp mail gen
-    if tl in ("mail", "tempmail", "temp mail", "মেইল"):
-        info = tempmail_gen()
-        if not info: return "❌ Temp mail generate fail"
-        USER_TEMPMAIL[psid] = info
-        STATS["tempmail"] += 1
-        return (f"📧 Temp Mail তৈরি হয়েছে:\n`{info['email']}`\n\n"
-                f"এই address এ mail পাঠাও।\n"
-                f"`Inbox` — চেক করতে\n`Read 1` — নির্দিষ্ট mail পড়তে")
-
-    # Inbox
-    if tl in ("inbox", "check mail", "মেইল চেক"):
-        info = USER_TEMPMAIL.get(psid)
-        if not info: return "❌ আগে `Mail` দিয়ে email বানাও"
-        msgs = tempmail_inbox(info["user"], info["domain"])
-        if not msgs: return f"📭 `{info['email']}` — কোনো mail নেই"
-        lines = [f"📬 {len(msgs)} mail — `{info['email']}`", ""]
-        for i, m in enumerate(msgs[:10], 1):
-            lines.append(f"{i}. `{m.get('from','?')}` — {m.get('subject','(no subject)')[:50]}")
-        lines.append("\n`Read <number>` দিয়ে পড়ো")
-        return "\n".join(lines)
-
-    # Read mail
+    # Mail
+    if tl in ("mail",):
+        return mail_flow(psid, "guerrilla")
+    if tl in ("mail g", "mail guerrilla", "guerrilla"):
+        return mail_flow(psid, "guerrilla")
+    if tl in ("mail s", "mail 1s"):
+        return mail_flow(psid, "1sec")
+    if tl in ("inbox","check mail","মেইল চেক"):
+        return inbox_flow(psid)
     m = re.match(r"^read\s+(\d+)$", tl)
-    if m:
-        info = USER_TEMPMAIL.get(psid)
-        if not info: return "❌ আগে `Mail` দাও"
-        msgs = tempmail_inbox(info["user"], info["domain"])
-        idx = int(m.group(1)) - 1
-        if idx < 0 or idx >= len(msgs): return "❌ ভুল number"
-        msg = tempmail_read(info["user"], info["domain"], msgs[idx]["id"])
-        if not msg: return "❌ Mail পড়া যায়নি"
-        body = (msg.get("textBody") or msg.get("htmlBody") or "")[:1000]
-        return (f"📧 From: {msg.get('from','?')}\n"
-                f"📌 Subject: {msg.get('subject','(no subject)')}\n\n{body}")
+    if m: return read_mail_flow(psid, int(m.group(1)))
+    if tl == "drop":
+        USER_TEMPMAIL.pop(psid, None)
+        return "✅ Mail address মুছে ফেলা হয়েছে"
 
-    # Sent command
+    # Sent
     m = re.match(r"^sent\s+(\S+)\s*$", tl)
     if m:
         phone = m.group(1)
-        if not is_valid_bd_phone(phone):
-            return "❌ ভুল নম্বর। `01XXXXXXXXX` ফরম্যাটে দাও"
+        if not is_valid_bd_phone(phone): return "❌ `01XXXXXXXXX` ফরম্যাটে দাও"
         STATS["sent_calls"] += 1
         return f"📞 {phone}\n\n{call_sent_api(phone)[:1500]}"
 
@@ -1063,83 +1138,267 @@ def process_message(psid, text):
     # Intel
     m = re.match(r"^intel\s+(\S+)$", tl)
     if m:
-        domain = m.group(1)
         STATS["intel"] += 1
-        return run_intel_flow(psid, domain)
+        return run_intel_flow(psid, m.group(1))
 
-    # /myid
+    # QR
+    m = re.match(r"^qr\s+(.+)$", t, re.IGNORECASE)
+    if m:
+        STATS["qr"] += 1
+        return qr_flow(psid, m.group(1).strip())
+
+    # Short
+    m = re.match(r"^short\s+(\S+)$", t, re.IGNORECASE)
+    if m:
+        STATS["short"] += 1
+        url = m.group(1)
+        if not url.startswith("http"): url = "https://" + url
+        s = shorten_url(url)
+        return f"🔗 {url}\n➡️ `{s}`" if s else "❌ Shorten fail"
+
+    # MyIP
+    if tl in ("myip", "my ip", "ip"):
+        ip = get_my_ip()
+        return f"🌐 তোমার IP: `{ip}`" if ip else "❌ পাওয়া যায়নি"
+
+    # IP lookup
+    m = re.match(r"^ip\s+(\S+)$", tl)
+    if m:
+        ip = m.group(1)
+        STATS["ip"] += 1
+        info = ip_lookup(ip)
+        if not info: return "❌ IP info পাওয়া যায়নি"
+        return (f"🌐 IP: {ip}\n"
+                f"🌍 {info.get('country_name','?')} {info.get('country_code','')}\n"
+                f"🏙️ {info.get('city','?')}, {info.get('region','?')}\n"
+                f"🏢 {info.get('org','?')}\n"
+                f"📡 ASN: {info.get('asn','?')}\n"
+                f"🕐 TZ: {info.get('timezone','?')}")
+
+    # Password
+    m = re.match(r"^pass(?:\s+(\d+))?$", tl)
+    if m:
+        length = int(m.group(1)) if m.group(1) else 16
+        length = max(8, min(length, 64))
+        STATS["pass_gen"] += 1
+        pwd = gen_password(length)
+        return f"🔑 Password ({length} chars):\n`{pwd}`"
+
+    # B64
+    m = re.match(r"^b64\s+(encode|decode)\s+(.+)$", t, re.IGNORECASE)
+    if m:
+        STATS["b64"] += 1
+        mode, val = m.group(1).lower(), m.group(2)
+        if mode == "encode":
+            return f"🔐 Base64:\n`{b64_encode(val)}`"
+        else:
+            dec = b64_decode(val)
+            return f"🔓 Decoded:\n`{dec}`" if dec else "❌ Decode fail"
+
+    # Hash
+    m = re.match(r"^hash\s+(\w+)\s+(.+)$", t, re.IGNORECASE)
+    if m:
+        STATS["hash"] += 1
+        algo, val = m.group(1).lower(), m.group(2)
+        if algo not in ("md5","sha1","sha256","sha512"):
+            return "❌ Algorithm: md5, sha1, sha256, sha512"
+        h = hash_gen(val, algo)
+        return f"🔐 {algo.upper()}:\n`{h}`"
+
+    # DNS
+    m = re.match(r"^dns\s+(\S+)$", tl)
+    if m:
+        STATS["dns"] += 1
+        rec = dns_lookup(m.group(1))
+        if not rec: return "❌ DNS record নেই"
+        lines = [f"🌐 DNS `{m.group(1)}`", ""]
+        for t, vals in rec.items():
+            lines.append(f"[{t}] " + ", ".join(vals[:5]))
+        return "\n".join(lines)
+
+    # Whois
+    m = re.match(r"^whois\s+(\S+)$", tl)
+    if m:
+        STATS["whois"] += 1
+        w = whois_lookup(m.group(1))
+        if not w: return "❌ Whois পাওয়া যায়নি"
+        return (f"📋 Whois `{m.group(1)}`\n\n"
+                f"Registrar: {w.get('registrar','?')}\n"
+                f"Created: {str(w.get('created','?'))[:30]}\n"
+                f"Expires: {str(w.get('expires','?'))[:30]}\n"
+                f"NS: {', '.join(w.get('ns',[])[:3])}")
+
+    # Port
+    m = re.match(r"^port\s+(\S+)\s+(\d+)$", tl)
+    if m:
+        host, port = m.group(1), int(m.group(2))
+        ok = port_check(host, port)
+        return f"{'✅' if ok else '❌'} {host}:{port} — {'open' if ok else 'closed'}"
+
+    # MyID
     if tl in ("/myid", "my id"):
         return f"🆔 `{psid}`"
 
-    # AI default
+    # AI
     remember(psid, "user", text)
     reply = ask_ai(psid, text)
     remember(psid, "assistant", reply)
     return reply
 
+# ==================== BULK BIN CHECK ====================
+def bulk_bin_check(psid, text):
+    """একাধিক কার্ড/BIN একসাথে চেক।"""
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    entries = []
+    for l in lines:
+        # extract digits
+        m = re.search(r"(\d{6,})", l)
+        if m: entries.append(m.group(1)[:8])
+    if not entries: return "❌ কোনো valid BIN পাওয়া যায়নি"
+
+    results = {}
+    for bin_num in entries[:20]:   # max 20
+        if bin_num in results: continue
+        data = bin_lookup_api(bin_num)
+        results[bin_num] = data
+
+    lines_out = [f"📊 Bulk BIN Check ({len(results)} unique)", ""]
+    for bin_num, data in results.items():
+        if data:
+            lines_out.append(f"`{bin_num}` ✅ {data['scheme']} · {data['bank'][:25]}")
+        else:
+            lines_out.append(f"`{bin_num}` ❌ not found")
+
+    STATS["bin_check"] += len(results)
+    _sheet_log(psid, "bulk_bin", f"{len(results)} BINs checked")
+    return "\n".join(lines_out)[:1900]
+
+# ==================== BIN GEN ====================
+def bin_gen_flow(psid, binp, count):
+    cards = gen_cards(binp, count)
+    if not cards: return "❌ ৬–১৯ ডিজিট BIN দাও (x wildcard)"
+    STATS["bin_gen"] += 1
+    _sheet_log(psid, "bin_gen", f"{binp} x{count}")
+    _sheet_bin_history(psid, binp, count, cards[0]["card"])
+    lines = [f"⚡ {count} কার্ড (bin {binp})", ""]
+    for c in cards:
+        lines.append(f"{c['card']}|{c['cvv']}|{c['exp']}")
+    # if too long, trim
+    out = "\n".join(lines)
+    if len(out) > 1900:
+        out = out[:1880] + f"\n\n... (+{count-30} more)"
+    return out
+
+# ==================== MAIL ====================
+def mail_flow(psid, kind="guerrilla"):
+    if kind == "guerrilla":
+        s = guerrilla_session()
+        if not s: return "❌ Guerrilla mail fail"
+        USER_TEMPMAIL[psid] = {"type":"guerrilla", **s}
+    else:
+        s = tmail_gen()
+        if not s: return "❌ 1secmail fail"
+        USER_TEMPMAIL[psid] = s
+    STATS["tempmail"] += 1
+    return (f"📧 Temp Mail তৈরি:\n`{USER_TEMPMAIL[psid]['email']}`\n\n"
+            f"`Inbox` — চেক করতে\n`Read <n>` — পড়তে\n`Drop` — মুছতে")
+
+def inbox_flow(psid):
+    info = USER_TEMPMAIL.get(psid)
+    if not info: return "❌ আগে `Mail` দাও"
+    if info.get("type") == "guerrilla":
+        msgs = guerrilla_inbox(info["sid_token"])
+        if not msgs: return f"📭 `{info['email']}` — খালি"
+        lines = [f"📬 {len(msgs)} mail — `{info['email']}`", ""]
+        for i, m in enumerate(msgs[:10], 1):
+            subj = m.get("mail_subject","(no subj)")[:40]
+            frm = m.get("mail_from","?")[:25]
+            lines.append(f"{i}. `{frm}` — {subj}")
+        lines.append("\n`Read <number>` দিয়ে পড়ো")
+        return "\n".join(lines)
+    else:
+        msgs = tmail_inbox(info["user"], info["domain"])
+        if not msgs: return f"📭 `{info['email']}` — খালি"
+        lines = [f"📬 {len(msgs)} mail", ""]
+        for i, m in enumerate(msgs[:10], 1):
+            lines.append(f"{i}. `{m.get('from','?')[:25]}` — {m.get('subject','')[:40]}")
+        lines.append("\n`Read <number>`")
+        return "\n".join(lines)
+
+def read_mail_flow(psid, idx):
+    info = USER_TEMPMAIL.get(psid)
+    if not info: return "❌ আগে `Mail` দাও"
+    i = idx - 1
+    if i < 0: return "❌ ভুল number"
+    if info.get("type") == "guerrilla":
+        msgs = guerrilla_inbox(info["sid_token"])
+        if i >= len(msgs): return "❌ ভুল number"
+        m = guerrilla_read(info["sid_token"], msgs[i]["mail_id"])
+        if not m: return "❌ পড়া যায়নি"
+        body = (m.get("mail_body") or "")[:1500]
+        body = re.sub(r"<[^>]+>", "", body)
+        return (f"📧 From: {m.get('mail_from','?')}\n"
+                f"📌 {m.get('mail_subject','(no subject)')}\n\n{body[:1500]}")
+    else:
+        msgs = tmail_inbox(info["user"], info["domain"])
+        if i >= len(msgs): return "❌ ভুল number"
+        m = tmail_read(info["user"], info["domain"], msgs[i]["id"])
+        if not m: return "❌ পড়া যায়নি"
+        body = (m.get("textBody") or m.get("htmlBody") or "")[:1500]
+        return (f"📧 From: {m.get('from','?')}\n"
+                f"📌 {m.get('subject','(no subject)')}\n\n{body}")
+
+# ==================== QR ====================
+def qr_flow(psid, text):
+    try:
+        url = f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={quote(text)}"
+        # send as image
+        ok = send_image(psid, url, caption=f"📱 QR: {text[:50]}")
+        return "✅ QR পাঠানো হয়েছে" if ok else "❌ QR fail"
+    except Exception as e:
+        return f"❌ {str(e)[:100]}"
+
 # ==================== SCRAPE FLOW ====================
 def run_scrape_flow(psid, url):
     try:
-        workdir = os.path.join("downloads", hashlib.md5(f"{psid}:{url}:{time.time()}".encode()).hexdigest()[:12])
+        workdir = os.path.join("downloads",
+            hashlib.md5(f"{psid}:{url}:{time.time()}".encode()).hexdigest()[:12])
         os.makedirs(workdir, exist_ok=True)
         result = scrape_site(url, workdir)
         if result.get("error"): return f"❌ {result['error']}"
-        zip_path = workdir + ".zip"
-        make_zip(workdir, zip_path)
-        size_kb = 0
-        if os.path.exists(zip_path): size_kb = round(os.path.getsize(zip_path)/1024, 1)
         counts = {k: len(v) for k,v in result["assets"].items()}
-        return (
-            f"✅ Scrape সম্পন্ন\n\n"
-            f"🌐 {url}\n"
-            f"📄 {result.get('title','')[:80] or 'N/A'}\n"
-            f"📏 HTML: {result['html_len']:,} bytes\n\n"
-            f"🎨 CSS: {counts['css']}\n⚙️ JS: {counts['js']}\n"
-            f"🖼️ Img: {counts['img']}\n🔤 Font: {counts['fonts']}\n"
-            f"❌ fail: {len(result['failed'])}\n"
-            f"💾 ZIP: {size_kb} KB\n\n"
-            f"ফাইল server এ সেভ হয়েছে: `{workdir}`"
-        )
+        return (f"✅ Scrape সম্পন্ন\n\n"
+                f"🌐 {url}\n📄 {result.get('title','')[:80] or 'N/A'}\n"
+                f"📏 {result['html_len']:,} bytes\n\n"
+                f"🎨 CSS: {counts['css']}\n⚙️ JS: {counts['js']}\n"
+                f"🖼️ Img: {counts['img']}\n🔤 Font: {counts['fonts']}\n"
+                f"❌ fail: {len(result['failed'])}")
     except Exception as e:
-        log.exception("scrape")
-        return f"❌ {str(e)[:200]}"
+        log.exception("scrape"); return f"❌ {str(e)[:200]}"
 
-# ==================== INTEL FLOW ====================
 def run_intel_flow(psid, domain):
-    try:
-        report = intel_report(domain)
-        return render_intel(report)
+    try: return render_intel(intel_report(domain))
     except Exception as e:
-        log.exception("intel")
-        return f"❌ {str(e)[:200]}"
+        log.exception("intel"); return f"❌ {str(e)[:200]}"
 
 # ==================== AI ====================
 def ask_ai(psid, user_message):
-    if not OPENROUTER_API_KEY or not OPENROUTER_API_KEY.startswith("sk-or-"):
-        return "❌ OpenRouter key সেট হয়নি।"
-
+    if not OPENROUTER_API_KEY.startswith("sk-or-"):
+        return "❌ OpenRouter key নেই।"
     model = USER_MODEL.get(psid, MODEL_DEFAULT)
     hist = get_history(psid)
     messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
-
-    # Inject user notes from Sheets (persistent memory)
     notes = _sheet_get_notes(psid)
-    if notes:
-        messages.append({"role":"system","content":f"[User persistent notes]: {notes}"})
-
+    if notes: messages.append({"role":"system","content":f"[Notes]: {notes}"})
     for turn in hist:
         role = turn["role"] if turn["role"] in ("user","assistant","system") else "user"
-        msg = {"role": role, "content": turn["content"]}
-        if role == "assistant" and turn.get("reasoning"):
-            msg["reasoning_details"] = turn["reasoning"]
-        messages.append(msg)
+        messages.append({"role": role, "content": turn["content"]})
     if len(messages) <= 2:
         messages.append({"role": "user", "content": user_message})
 
     payload = {"model": model, "messages": messages,
                "temperature": 0.85, "max_tokens": 1200}
     if REASONING_ENABLED: payload["reasoning"] = {"enabled": True}
-
     headers = {"Authorization": f"Bearer {OPENROUTER_API_KEY}",
                "Content-Type": "application/json",
                "HTTP-Referer": "https://maria-bot.local",
@@ -1147,39 +1406,34 @@ def ask_ai(psid, user_message):
 
     models_to_try = [model]
     if model != MODEL_FALLBACK: models_to_try.append(MODEL_FALLBACK)
-
     STATS["ai_calls"] += 1
-    last_error = ""
-    for try_model in models_to_try:
+    last_err = ""
+    for m in models_to_try:
         try:
-            pl = dict(payload); pl["model"] = try_model
+            pl = dict(payload); pl["model"] = m
             r = requests.post(f"{OPENROUTER_BASE}/chat/completions",
                               headers=headers, json=pl, timeout=90)
-            log.info("OR [%s] HTTP %s", try_model, r.status_code)
             if r.status_code == 200:
-                data = r.json()
-                choices = data.get("choices", [])
-                if not choices: last_error = "empty choices"; continue
-                msg = choices[0].get("message", {})
-                content = (msg.get("content") or "").strip()
-                reasoning = msg.get("reasoning_details") or msg.get("reasoning")
+                ch = r.json().get("choices", [])
+                if not ch: last_err = "empty"; continue
+                content = (ch[0].get("message", {}).get("content") or "").strip()
                 if content: return content
-                last_error = "empty content"
+                last_err = "empty"
             else:
-                log.warning("OR [%s]: %s", try_model, r.text[:300])
-                last_error = f"HTTP {r.status_code}"
+                last_err = f"HTTP {r.status_code}"
+                log.warning("OR [%s]: %s", m, r.text[:200])
         except requests.exceptions.Timeout:
-            last_error = "timeout"; continue
+            last_err = "timeout"
         except Exception as e:
-            last_error = str(e)[:80]; continue
+            last_err = str(e)[:80]
     STATS["ai_errors"] += 1
-    return f"❌ AI সাড়া দিচ্ছে না ({last_error}) 💕"
+    return f"❌ AI সমস্যা ({last_err}) 💕"
 
 # ==================== FACEBOOK SEND ====================
 def send_message(recipient_id, message_text):
     if not PAGE_ACCESS_TOKEN or len(PAGE_ACCESS_TOKEN) < 50: return False
     chunks = [message_text[i:i+1900] for i in range(0, len(message_text), 1900)]
-    url = "https://graph.facebook.com/v21.0/me/messages"
+    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/messages"
     success = True
     for chunk in chunks:
         try:
@@ -1190,39 +1444,72 @@ def send_message(recipient_id, message_text):
                               timeout=30)
             if r.status_code != 200:
                 success = False
-                log.warning("SEND FAIL: %s", r.text[:300])
+                log.warning("SEND FAIL: %s", r.text[:200])
         except Exception as e:
             success = False; log.error("FB: %s", e)
     return success
 
+def send_image(recipient_id, image_url, caption=""):
+    if not PAGE_ACCESS_TOKEN: return False
+    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/messages"
+    payload = {
+        "recipient": {"id": recipient_id},
+        "messaging_type": "RESPONSE",
+        "message": {"attachment": {"type":"image","payload":{"url": image_url,"is_reusable": False}}}
+    }
+    try:
+        r = requests.post(url, params={"access_token": PAGE_ACCESS_TOKEN},
+                          json=payload, timeout=30)
+        if r.status_code == 200: return True
+        log.warning("IMG SEND FAIL: %s", r.text[:200])
+    except Exception as e:
+        log.error("FB img: %s", e)
+    return False
+
+def send_reaction(recipient_id, message_id, reaction="love"):
+    """Messenger এ reaction পাঠায়।"""
+    if not PAGE_ACCESS_TOKEN: return False
+    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/messages"
+    payload = {
+        "recipient": {"id": recipient_id},
+        "sender_action": "react",
+        "payload": {"message_id": message_id, "reaction": reaction}
+    }
+    try:
+        r = requests.post(url, params={"access_token": PAGE_ACCESS_TOKEN},
+                          json=payload, timeout=15)
+        return r.status_code == 200
+    except Exception: return False
+
 # ==================== TEST ====================
-@app.route("/test-ai", methods=["GET"])
+@app.route("/test-ai")
 def test_ai():
     q = request.args.get("q", "hello")
-    return jsonify({"query": q, "reply": ask_ai("test-user", q)}), 200
+    return jsonify({"query": q, "reply": ask_ai("test", q)})
 
-@app.route("/test-send", methods=["GET"])
+@app.route("/test-send")
 def test_send():
     psid = request.args.get("psid")
     if not psid: return jsonify({"error":"psid required"}), 400
     ok = send_message(psid, "💕 হ্যালো! আমি মারিয়া ✨")
-    return jsonify({"sent": ok, "to": psid}), 200
+    return jsonify({"sent": ok, "to": psid})
 
 # ==================== MAIN ====================
 def main():
     print("=" * 60)
-    print("💕 MARIA BOT v7 — Tools + Intel + Sheets")
+    print("💕 MARIA BOT v9 — Advanced Tools + Bulk")
     print("=" * 60)
-    print(f"Page Token:    {'✅' if len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
-    print(f"OpenRouter:    {'✅' if OPENROUTER_API_KEY.startswith('sk-or-') else '❌'}")
-    print(f"Sheets:        {'✅' if SHEETS_ID else '⚠️  SHEETS_ID খালি'}")
-    print(f"Model:         {MODEL_DEFAULT}")
-    print(f"Reasoning:     {REASONING_ENABLED}")
+    print(f"Page:      {'✅' if len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
+    print(f"OpenRouter:{'✅' if OPENROUTER_API_KEY.startswith('sk-or-') else '❌'}")
+    print(f"Sheets:    {'✅' if SHEETS_ID else '⚠️'}")
+    print(f"Tools:     BinGen, BinCheck, Bulk, TempMail(guerrilla+1sec),")
+    print(f"           Sent, Scrape, Intel, QR, Short, MyIP, IP, Pass,")
+    print(f"           B64, Hash, DNS, Whois, Port")
     print("=" * 60)
     os.makedirs("downloads", exist_ok=True)
     os.makedirs("db", exist_ok=True)
     _init_sheets()
-    app.run(host="0.0.0.0", port=8080, debug=False)
+    app.run(host="0.0.0.0", port=PORT, debug=False)
 
 if __name__ == "__main__":
     main()
