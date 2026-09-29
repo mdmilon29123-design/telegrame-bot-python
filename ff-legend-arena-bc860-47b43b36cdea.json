@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "ff-legend-arena-bc860",
+  "private_key_id": "47b43b36cdea994340083b866c40d15367c2a2c8",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCz1KzAUx4IVGti\nVYlJbRfZFJ3K9EdXX8iLl8oQb8AiHWISHnnMmb1cALJxIFlUSqg9+Wayuc+RbjpO\nxPFxO1W2G22opkvn+9f7/hjkIXxJ3yX4+mZYwGHYrL466k3899yVdF+HFKjoCEae\nviP+Yt55uanIKWY/eKIY68/rwWdX8/6LApJkEBEYLZztpV7ags6jZmKrPMwBzHZG\nJMqmtt5UvUJTHaq12zB8vE2Kc00BjGcup0C1uKWmtCfPUpg4aEFbTHSHXo9GgKoR\nL/tEySraf0Pin96QG3aE+gblvHNAd49xDt2x9S/5+Cw146FewMATqbT/CVbFoioZ\n50Fdq2NFAgMBAAECggEABIGaj5o1mTNWWok2rryZWaL63kRXSlD340mbMmS+fYxb\ncgVJ+47JsDXDQvLy0hop0529jVJ7KVOICgPE4hfAytaunYiHQ+mrbKDeKk9NgENj\nffT2Xhh6CzYu8SaAbEugvy0CnM2vetsEPAObPstm9Elq//1LluEUvMeh9vAqgQlt\nMBlmYEWXOXqxfqEg2QsANDSeKRpmLyPjHkxOI1iYVaxJDqMVHrsD3CTA/2KavFpS\nbVpghPFWDH9KRiAOCozlqVfxSlYmqHNJAgsX+0KXkYges0kMbIuyuUmlfH1isLsz\nYauND9b1rgfLNjINxrmRt+siLeTeTUOEzW+23jfbqQKBgQDdOFm2MNOEimtpxY6t\nCiZcfUgeE7pozfhHhlUzyvm0olJkH5CSDxG4N4X9kKH9bg5ubx09dVI41fgW44bx\nchwgGbH/v42sb0+N8AUuKHF1YbH45rJa+DEsH5LlG4lD52YMh7ghPVUVS86uy3O0\nfBSTS0EdFoyUuo/U5Zv6XHS77QKBgQDQGn0jfXs3AGyBv+ZzvtkJUuxx62eH3jLX\nduiAbS5YYZytCDuRaZ7cSLOo7L8XstDRtgWSB7hN5f+3YQv3bZH4xFWm0I35T57v\nurxajxm7nCh817lWmzVsa4CnelRcL2zraaRAi4l1hejCqzRX2yzdooNP7LBTMHkC\nyaq/ZX1JuQKBgQDOerQxe21Rvqj3NrAvDtQza7QObreE7wqYJ+gKyZ88XG2uik+0\nJGCToy9rNr4b/8d0iD2wiXrPFdfT9VaUsb9SrukXHsGretG0V51eMd2EhEVLXniG\ntDWhS28ebQ831BnKBDt2uvpZQEKPn9JFWbMSsCD8d3mLsH5jZlSp3/YNGQKBgQCl\nA4wdG0Ab4gMoc4GKYFf7M7z3rEGBFClefxRn2at5O5WgAzow2P62EBQeK/RvF0TM\nNbh/Dg4P/wPhZlu1zDWGfDCqwQ8DFSajU4BNktFF2dKlA+4cBaC8IxZ2NuMz4gtN\nNIyg/cR240MpMdakn9AYwue69aTvoi0ij8UMVa6eSQKBgA2EbVApSAbQY6VM2EqW\nz7IAc/fdDTJb57C/bzm9iG3YwMJp75LjRIl2P9ZLrW7NanKF9xifEftzsjxtKthn\nSTkI2KdDGWqG+Qe7dIav5U7Jk+B92fXvq21gybJevAGv6ecL+RIaM7rxhdBHDIq8\nbhRBaCgNq7rTrUWnhJsOP/A1\n-----END PRIVATE KEY-----\n",
+  "client_email": "maria-bot@ff-legend-arena-bc860.iam.gserviceaccount.com",
+  "client_id": "112452920227512755105",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/maria-bot%40ff-legend-arena-bc860.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}
