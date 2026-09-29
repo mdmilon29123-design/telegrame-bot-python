@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Maria Messenger AI Bot v11 — SSL Smart + Full Tools."""
+"""Maria Messenger AI Bot v12 — Railway Ready + Pretty UI."""
 import logging
 import traceback
 import requests
@@ -7,11 +7,9 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # ==================== 🌐 SSL — SMART MODE ====================
-import functools as _ft
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry as U3Retry
 
-# 1) Safe session (verify=True) — APIs
 _session = requests.Session()
 _session.verify = True
 _session.trust_env = False
@@ -20,7 +18,6 @@ _session.mount("https://", HTTPAdapter(
                         status_forcelist=[429,500,502,503,504])))
 _session.mount("http://", HTTPAdapter(max_retries=U3Retry(total=2)))
 
-# 2) Scrape session (verify=False) — public sites
 _scrape_session = requests.Session()
 _scrape_session.verify = False
 _scrape_session.trust_env = False
@@ -28,25 +25,21 @@ _scrape_session.mount("https://", HTTPAdapter(max_retries=U3Retry(total=2)))
 _scrape_session.mount("http://", HTTPAdapter(max_retries=U3Retry(total=2)))
 
 def rget(url, **kw):
-    kw.setdefault("verify", True)
-    kw.setdefault("timeout", 15)
+    kw.setdefault("verify", True); kw.setdefault("timeout", 15)
     kw.setdefault("allow_redirects", True)
     return _session.get(url, **kw)
 
 def rpost(url, **kw):
-    kw.setdefault("verify", True)
-    kw.setdefault("timeout", 30)
+    kw.setdefault("verify", True); kw.setdefault("timeout", 30)
     return _session.post(url, **kw)
 
 def sget(url, **kw):
-    kw.setdefault("verify", False)
-    kw.setdefault("timeout", 15)
+    kw.setdefault("verify", False); kw.setdefault("timeout", 15)
     kw.setdefault("allow_redirects", True)
     return _scrape_session.get(url, **kw)
 
 def spost(url, **kw):
-    kw.setdefault("verify", False)
-    kw.setdefault("timeout", 30)
+    kw.setdefault("verify", False); kw.setdefault("timeout", 30)
     return _scrape_session.post(url, **kw)
 # =========================================================
 
@@ -62,11 +55,13 @@ logging.basicConfig(level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s")
 log = logging.getLogger(__name__)
 
-# ==================== 🔐 CONFIG ====================
-VERIFY_TOKEN      = "ctmtoolsfree"
-PAGE_ACCESS_TOKEN = "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD"
+# ==================== 🔐 CONFIG (env-aware) ====================
+VERIFY_TOKEN      = os.getenv("VERIFY_TOKEN", "ctmtoolsfree")
+PAGE_ACCESS_TOKEN = os.getenv("PAGE_ACCESS_TOKEN",
+    "EAAWQQUYsn94BSk4IBHcDtfyBgabPqLiICCmR1pJP2CVwt8vDwZAR6RZACLyDlmd6h2B3jZALxj4sC0HZCT8GNtDlU4ZAcEVZAeBLiTe6jcDHYqJ9ONyOmD2HBbZCRaHo5d0TIDfYYHOZB8VYGa2NRfXBZBcUedGcwbT495uZBv4PRAZAqjFQDnSy2zMzHpgjawrooApsxUQYgZDZD")
 
-OPENROUTER_API_KEY  = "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"
+OPENROUTER_API_KEY  = os.getenv("OPENROUTER_API_KEY",
+    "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")
 OPENROUTER_BASE     = "https://openrouter.ai/api/v1"
 MODEL_DEFAULT       = "meta-llama/llama-3.3-70b-instruct:free"
 MODEL_FALLBACK      = "openai/gpt-4o-mini"
@@ -80,14 +75,15 @@ MODEL_ALLOWED = {
     "gemini":   "google/gemini-flash-1.5",
 }
 REASONING_ENABLED = True
-GRAPH_API_VERSION = "v25.0"
-PORT = 8080
+GRAPH_API_VERSION = "v21.0"
+PORT = int(os.getenv("PORT", "8080"))
 RATE_LIMIT_PER_MIN = 60
 
 # ==================== 📊 SHEETS ====================
 SHEETS_ENABLED = True
 SHEETS_CREDS_FILE = "service_account.json"
-SHEETS_ID = "1NDX5xdyNOnxK4ag6n7dAyT4yLNqcfzT8WzlRR6q1gzE"
+SHEETS_CREDS_JSON = os.getenv("SHEETS_CREDS_JSON", "")  # ← Railway env var
+SHEETS_ID = os.getenv("SHEETS_ID", "1NDX5xdyNOnxK4ag6n7dAyT4yLNqcfzT8WzlRR6q1gzE")
 SHEETS_TAB_USERS  = "Users"
 SHEETS_TAB_MEMORY = "Memory"
 SHEETS_TAB_LOGS   = "Logs"
@@ -97,15 +93,31 @@ _sheet_doc = None
 def _init_sheets():
     global _sheet_doc
     if not SHEETS_ENABLED or not SHEETS_ID: return
-    if not os.path.exists(SHEETS_CREDS_FILE):
-        log.warning("service_account.json নেই")
+
+    creds_file = None
+    # 1) Env var from Railway → write file
+    if SHEETS_CREDS_JSON:
+        try:
+            with open(SHEETS_CREDS_FILE, "w") as f:
+                f.write(SHEETS_CREDS_JSON)
+            creds_file = SHEETS_CREDS_FILE
+            log.info("Sheets creds: from env var")
+        except Exception as e:
+            log.error("creds write FAIL: %s", e)
+    # 2) Local file
+    elif os.path.exists(SHEETS_CREDS_FILE):
+        creds_file = SHEETS_CREDS_FILE
+        log.info("Sheets creds: from local file")
+    else:
+        log.warning("Sheets creds: নেই (not env, not file)")
         return
+
     try:
         import gspread
         from google.oauth2.service_account import Credentials
         scopes = ["https://www.googleapis.com/auth/spreadsheets",
                   "https://www.googleapis.com/auth/drive"]
-        creds = Credentials.from_service_account_file(SHEETS_CREDS_FILE, scopes=scopes)
+        creds = Credentials.from_service_account_file(creds_file, scopes=scopes)
         _sheet_doc = gspread.authorize(creds).open_by_key(SHEETS_ID)
 
         for tab in (SHEETS_TAB_USERS, SHEETS_TAB_MEMORY, SHEETS_TAB_LOGS, SHEETS_TAB_BIN):
@@ -119,8 +131,7 @@ def _init_sheets():
             (SHEETS_TAB_BIN, ["timestamp","uid","bin_input","count","sample"]),
         ]:
             w = _sheet_doc.worksheet(tab)
-            if not w.row_values(1):
-                w.append_row(header)
+            if not w.row_values(1): w.append_row(header)
 
         log.info("✅ Sheets connected | tabs: %s", [w.title for w in _sheet_doc.worksheets()])
     except Exception as e:
@@ -131,15 +142,11 @@ def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
     try:
         w = _sheet_doc.worksheet(SHEETS_TAB_USERS)
         all_vals = w.get_all_values()
-
         if not all_vals or not all_vals[0] or not all_vals[0][0]:
             header = ["uid","name","joined_at","last_seen","uses","notes"]
-            w.update("A1:F1", [header])
-            all_vals = [header]
-
+            w.update("A1:F1", [header]); all_vals = [header]
         raw_header = all_vals[0]
         header = [str(h).strip().lower() for h in raw_header]
-
         col = {}
         for idx, h in enumerate(header):
             if h in ("uid","id","user_id"): col["uid"] = idx
@@ -148,28 +155,16 @@ def _sheet_upsert_user(uid, name, joined, last_seen, uses, notes=""):
             elif h in ("last_seen","lastseen","last seen","last_active","seen"): col["last_seen"] = idx
             elif h in ("uses","use","count","usage","messages"): col["uses"] = idx
             elif h in ("notes","note","remark","info","comment"): col["notes"] = idx
-
-        if "uid" not in col:
-            log.warning("Users tab: uid column নেই | header=%s", raw_header)
-            return
-
+        if "uid" not in col: return
         target_row = None
         for i, r in enumerate(all_vals[1:], start=2):
             if len(r) > col["uid"] and str(r[col["uid"]]).strip() == str(uid):
                 target_row = i; break
-
-        values_map = {
-            "uid": str(uid),
-            "name": str(name or ""),
-            "joined_at": str(joined or ""),
-            "last_seen": str(last_seen or ""),
-            "uses": str(uses or 0),
-            "notes": str(notes or ""),
-        }
+        values_map = {"uid": str(uid), "name": str(name or ""),
+                      "joined_at": str(joined or ""), "last_seen": str(last_seen or ""),
+                      "uses": str(uses or 0), "notes": str(notes or "")}
         row_data = [""] * len(raw_header)
-        for key, idx in col.items():
-            row_data[idx] = values_map.get(key, "")
-
+        for key, idx in col.items(): row_data[idx] = values_map.get(key, "")
         end_col = chr(ord('A') + len(row_data) - 1)
         if target_row:
             w.update(f"A{target_row}:{end_col}{target_row}", [row_data])
@@ -208,7 +203,7 @@ def _sheet_get_notes(uid):
         all_vals = w.get_all_values()
         if not all_vals: return ""
         header = [str(h).strip().lower() for h in all_vals[0]]
-        uid_idx = None; notes_idx = None
+        uid_idx = notes_idx = None
         for i, h in enumerate(header):
             if h in ("uid","id","user_id"): uid_idx = i
             if h in ("notes","note","remark"): notes_idx = i
@@ -225,7 +220,6 @@ MEMORY_LIMIT = 12
 MEMORY_TTL_SEC = 3600
 MEMORY_TS = {}
 USER_MODEL = {}
-USER_STATE = {}
 
 def remember(psid, role, content):
     MEMORY[psid].append({"role": role, "content": content, "t": time.time()})
@@ -271,11 +265,9 @@ def gen_cards(bin_partial, count=10):
         body = "".join(str(random.randint(0,9)) if ch=="x" else ch for ch in fixed)
         while len(body) < 15: body += str(random.randint(0,9))
         if len(body) > 15: body = body[:15]
-        out.append({
-            "card": body + str(luhn_checksum(body)),
-            "cvv": f"{random.randint(0,999):03d}",
-            "exp": f"{random.randint(1,12):02d}/{random.randint(26,30)}",
-        })
+        out.append({"card": body + str(luhn_checksum(body)),
+                    "cvv": f"{random.randint(0,999):03d}",
+                    "exp": f"{random.randint(1,12):02d}/{random.randint(26,30)}"})
     return out
 
 def bin_lookup_api(bin_num):
@@ -285,15 +277,13 @@ def bin_lookup_api(bin_num):
                  headers={"Accept-Version":"3"}, timeout=10)
         if r.status_code != 200: return None
         j = r.json()
-        return {
-            "bin": bin_num,
-            "scheme": (j.get("scheme") or "?").upper(),
-            "type": j.get("type") or "?",
-            "brand": j.get("brand") or "?",
-            "bank": (j.get("bank") or {}).get("name") or "?",
-            "country": (j.get("country") or {}).get("name") or "?",
-            "emoji": (j.get("country") or {}).get("emoji") or "",
-        }
+        return {"bin": bin_num,
+                "scheme": (j.get("scheme") or "?").upper(),
+                "type": j.get("type") or "?",
+                "brand": j.get("brand") or "?",
+                "bank": (j.get("bank") or {}).get("name") or "?",
+                "country": (j.get("country") or {}).get("name") or "?",
+                "emoji": (j.get("country") or {}).get("emoji") or ""}
     except Exception: return None
 
 GUERRILLA_API = "https://api.guerrillamail.com/ajax.php"
@@ -305,8 +295,7 @@ def guerrilla_session():
         j = r.json()
         return {"email": j.get("email_addr"), "sid_token": j.get("sid_token"),
                 "type": "guerrilla"}
-    except Exception as e:
-        log.warning("guerrilla: %s", e); return None
+    except Exception: return None
 
 def guerrilla_inbox(sid):
     try:
@@ -342,7 +331,7 @@ def tmail_read(u, dom, mid):
         return r.json()
     except Exception: return None
 
-SENT_API_URL = "https://vivo.api.tabbi/phone.php"
+SENT_API_URL = os.getenv("SENT_API_URL", "https://vivo.api.tabbi/phone.php")
 PHONE_REGEX = re.compile(r"^01[3-9]\d{8}$")
 def is_valid_bd_phone(n): return bool(PHONE_REGEX.match(n))
 def call_sent_api(phone):
@@ -351,8 +340,7 @@ def call_sent_api(phone):
         if r.status_code != 200: return f"❌ API error {r.status_code}"
         try: return json.dumps(r.json(), ensure_ascii=False, indent=2)
         except ValueError: return r.text[:1500]
-    except Exception as e:
-        log.error("sent: %s", e); return "❌ API সমস্যা"
+    except Exception: return "❌ API সমস্যা"
 
 def gen_qr_url(text):
     return f"https://api.qrserver.com/v1/create-qr-code/?size=400x400&data={quote(text)}"
@@ -369,9 +357,7 @@ def shorten_url(long_url):
     return None
 
 def get_my_ip():
-    try:
-        r = rget("https://api.ipify.org?format=json", timeout=8)
-        return r.json().get("ip")
+    try: return rget("https://api.ipify.org?format=json", timeout=8).json().get("ip")
     except Exception: return None
 
 def ip_lookup(ip):
@@ -394,8 +380,7 @@ def b64_decode(text):
     except Exception: return None
 
 def hash_gen(text, algo="md5"):
-    import hashlib as h
-    hh = h.new(algo); hh.update(text.encode("utf-8")); return hh.hexdigest()
+    h = hashlib.new(algo); h.update(text.encode("utf-8")); return h.hexdigest()
 
 def dns_lookup(domain):
     out = {}
@@ -490,9 +475,7 @@ def download_asset(url, out_path):
                     return False
                 f.write(ch)
         return True
-    except Exception as e:
-        log.warning("dl %s: %s", url[:50], e)
-        return False
+    except Exception: return False
 
 def scrape_site(url, workdir):
     os.makedirs(workdir, exist_ok=True)
@@ -506,7 +489,6 @@ def scrape_site(url, workdir):
         body = r.text
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {str(e)[:120]}"; return out
-
     out["html_len"] = len(body)
     try:
         soup = BeautifulSoup(body, BS_PARSER)
@@ -515,7 +497,6 @@ def scrape_site(url, workdir):
     idx = os.path.join(workdir, "index.html")
     with open(idx, "w", encoding="utf-8") as f: f.write(body)
     out["saved_files"].append("index.html")
-
     assets = extract_assets(body, url)
     out["assets"] = assets
     all_urls = []
@@ -529,26 +510,15 @@ def scrape_site(url, workdir):
         else: out["failed"].append(u)
     return out
 
-def make_zip(workdir, zip_path):
-    try:
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, _, files in os.walk(workdir):
-                for f in files:
-                    fp = os.path.join(root, f); zf.write(fp, os.path.relpath(fp, workdir))
-        return os.path.getsize(zip_path) <= 45*1024*1024
-    except Exception: return False
-
 # ==================== 🔎 INTEL ====================
 def intel_report(domain):
     domain = domain.strip().lower().replace("https://","").replace("http://","").split("/")[0]
     base = f"https://{domain}"
     out = {"domain": domain, "generated_at": datetime.now().isoformat()}
-
     try:
         r = rget(f"https://rdap.org/domain/{domain}", timeout=10)
         if r.status_code == 200: out["rdap"] = r.json()
     except Exception: pass
-
     dns_records = dns_lookup(domain)
     out["dns"] = {"records": {k: [{"value": v, "ttl": None} for v in vals]
                               for k, vals in dns_records.items()}}
@@ -557,7 +527,6 @@ def intel_report(domain):
     if ip:
         info = ip_lookup(ip)
         if info: out["ip"].update(info)
-
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
@@ -570,14 +539,12 @@ def intel_report(domain):
                                   "expires": c.get("notAfter","")}
     except Exception as e:
         out["ssl"] = {"valid": False, "error": str(e)[:80]}
-
     try:
         r = sget(base, headers=HEADERS, timeout=12)
         out["http"] = {"status": r.status_code, "final": r.url,
                        "server": r.headers.get("Server","N/A")}
     except Exception as e:
         out["http"] = {"error": str(e)[:80]}
-
     tech = set()
     if "nginx" in str(out.get("http",{}).get("server","")).lower(): tech.add("Nginx")
     try:
@@ -589,7 +556,6 @@ def intel_report(domain):
             if kw in body: tech.add(name)
     except Exception: pass
     out["tech"] = sorted(tech)
-
     try:
         r = rget(f"https://crt.sh/?q=%25.{quote(domain)}&output=json",
                  headers=HEADERS, timeout=20)
@@ -666,8 +632,7 @@ STATS = {"started": time.time(), "messages_received": 0, "messages_sent": 0,
          "ai_calls": 0, "ai_errors": 0, "sent_calls": 0, "errors": 0,
          "scrapes": 0, "intel": 0, "bin_gen": 0, "bin_check": 0,
          "tempmail": 0, "qr": 0, "short": 0, "hash": 0, "b64": 0,
-         "pass_gen": 0, "dns": 0, "whois": 0, "ip": 0,
-         "send_fail": 0}
+         "pass_gen": 0, "dns": 0, "whois": 0, "ip": 0, "send_fail": 0}
 
 def log_event(kind, data):
     WEBHOOK_LOG.append({"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -677,27 +642,379 @@ def log_event(kind, data):
 # ==================== APP ====================
 app = Flask(__name__)
 
-@app.route("/", methods=["GET"])
-def home():
-    return """<!DOCTYPE html><html><head><title>Maria Bot v11</title>
+HOME_HTML = """<!DOCTYPE html>
+<html lang="bn"><head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>💕 Maria AI Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-body{margin:0;padding:50px 20px;background:linear-gradient(135deg,#0a0a1a,#1a0d1a);
-     color:#fff;font-family:Arial,sans-serif;text-align:center;min-height:100vh}
-.box{max-width:560px;margin:auto;padding:35px;background:#1a1a22;
-     border-radius:20px;box-shadow:0 10px 40px rgba(255,0,128,.15)}
-h1{color:#ff66b3}.online{color:#00ff88;font-weight:bold}
-a.btn{display:inline-block;margin-top:15px;padding:12px 24px;
-      background:linear-gradient(135deg,#ff66b3,#ff3388);color:#fff;
-      text-decoration:none;border-radius:8px;font-weight:bold}
-</style></head><body><div class="box">
-<h1>💕 Maria AI Bot v11</h1>
-<p class="online">● ONLINE</p>
-<p>🔒 SSL Smart Mode</p>
-<p>🧠 Memory + Sheets</p>
-<p>🧪 20+ Tools</p>
-<a class="btn" href="/debug">🔧 Debug</a>
-</div></body></html>""", 200
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  min-height:100vh;
+  background:radial-gradient(ellipse at top left,#2a0a3a 0%,#0a0518 50%,#000 100%);
+  color:#fff;font-family:'Poppins',system-ui,sans-serif;
+  display:flex;align-items:center;justify-content:center;
+  padding:20px;overflow-x:hidden;
+}
+body::before{
+  content:"";position:fixed;top:0;left:0;width:100%;height:100%;
+  background:radial-gradient(circle at 20% 30%,rgba(255,102,179,.15) 0%,transparent 50%),
+             radial-gradient(circle at 80% 70%,rgba(0,204,255,.1) 0%,transparent 50%);
+  pointer-events:none;z-index:0;
+}
+.container{
+  position:relative;z-index:1;max-width:620px;width:100%;
+  text-align:center;
+}
+h1{
+  font-size:2.6em;font-weight:700;
+  background:linear-gradient(135deg,#ff66b3 0%,#ff3388 40%,#a855f7 100%);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;
+  margin-bottom:8px;letter-spacing:-1px;
+}
+.subtitle{
+  color:#a8a8b8;font-size:1em;font-weight:300;margin-bottom:35px;
+  letter-spacing:.5px;
+}
+.card{
+  background:linear-gradient(145deg,rgba(26,26,34,.9),rgba(15,15,25,.9));
+  border:1px solid rgba(255,102,179,.15);
+  padding:35px 30px;border-radius:24px;
+  box-shadow:0 20px 60px rgba(255,0,128,.15),inset 0 1px 0 rgba(255,255,255,.05);
+  backdrop-filter:blur(20px);
+  position:relative;overflow:hidden;
+}
+.card::before{
+  content:"";position:absolute;top:-50%;right:-50%;width:200%;height:200%;
+  background:radial-gradient(circle,rgba(255,102,179,.08) 0%,transparent 60%);
+  animation:rotate 20s linear infinite;pointer-events:none;
+}
+@keyframes rotate{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+.status{
+  display:inline-flex;align-items:center;gap:10px;
+  padding:10px 20px;border-radius:50px;
+  background:rgba(0,255,136,.08);
+  border:1px solid rgba(0,255,136,.25);
+  color:#00ff88;font-weight:600;font-size:.9em;
+  letter-spacing:.5px;margin-bottom:25px;
+  position:relative;z-index:1;
+}
+.dot{
+  width:10px;height:10px;border-radius:50%;background:#00ff88;
+  box-shadow:0 0 12px #00ff88;
+  animation:pulse 2s ease-in-out infinite;
+}
+@keyframes pulse{
+  0%,100%{transform:scale(1);opacity:1}
+  50%{transform:scale(1.3);opacity:.7}
+}
+.features{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+  gap:12px;margin:25px 0;position:relative;z-index:1;
+}
+.feat{
+  padding:16px 12px;border-radius:14px;
+  background:rgba(255,255,255,.02);
+  border:1px solid rgba(255,255,255,.06);
+  transition:all .3s ease;
+  font-size:.85em;color:#ccc;
+}
+.feat:hover{
+  transform:translateY(-3px);
+  border-color:rgba(255,102,179,.3);
+  background:rgba(255,102,179,.05);
+}
+.feat .icon{font-size:1.8em;display:block;margin-bottom:6px}
+.buttons{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;
+         margin-top:25px;position:relative;z-index:1}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:13px 26px;border-radius:12px;
+  text-decoration:none;font-weight:600;font-size:.95em;
+  transition:all .3s ease;border:1px solid transparent;
+}
+.btn-primary{
+  background:linear-gradient(135deg,#ff66b3 0%,#ff3388 100%);
+  color:#fff;box-shadow:0 8px 25px rgba(255,102,179,.4);
+}
+.btn-primary:hover{
+  transform:translateY(-2px);
+  box-shadow:0 12px 35px rgba(255,102,179,.55);
+}
+.btn-secondary{
+  background:rgba(255,255,255,.05);color:#ddd;
+  border-color:rgba(255,255,255,.1);
+}
+.btn-secondary:hover{
+  background:rgba(255,255,255,.1);
+  transform:translateY(-2px);
+}
+.footer{
+  margin-top:30px;color:#666;font-size:.8em;
+  letter-spacing:.5px;position:relative;z-index:1;
+}
+.footer a{color:#ff66b3;text-decoration:none}
+</style></head>
+<body>
+<div class="container">
+  <h1>💕 Maria AI Bot</h1>
+  <p class="subtitle">Intelligent Assistant · Powered by AI</p>
+  <div class="card">
+    <div class="status"><span class="dot"></span>ONLINE</div>
+    <div class="features">
+      <div class="feat"><span class="icon">🚀</span>OpenRouter AI</div>
+      <div class="feat"><span class="icon">🧠</span>Memory</div>
+      <div class="feat"><span class="icon">📊</span>Sheets Sync</div>
+      <div class="feat"><span class="icon">🧪</span>20+ Tools</div>
+      <div class="feat"><span class="icon">🌐</span>Scraper</div>
+      <div class="feat"><span class="icon">🔎</span>Intel</div>
+    </div>
+    <div class="buttons">
+      <a class="btn btn-primary" href="/debug">🔧 Dashboard</a>
+      <a class="btn btn-secondary" href="/health">📊 Health</a>
+      <a class="btn btn-secondary" href="/privacy">🔒 Privacy</a>
+    </div>
+  </div>
+  <div class="footer">Made with 💖 by <a href="https://www.facebook.com/jahid.hasan.hax1">Jahid Hasan Rabbi</a></p></div>
+</div>
+</body></html>"""
+
+DEBUG_HTML = """<!DOCTYPE html>
+<html lang="bn"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🔧 Debug Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:radial-gradient(ellipse at top,#0f0520 0%,#050210 100%);
+  color:#e0e0e0;font-family:'Poppins',system-ui,sans-serif;
+  padding:20px;min-height:100vh;
+}
+.wrap{max-width:1100px;margin:auto}
+header{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:25px;flex-wrap:wrap;gap:15px;
+}
+h1{
+  font-size:1.8em;font-weight:700;
+  background:linear-gradient(135deg,#ff66b3,#a855f7);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;
+}
+.back{
+  color:#a8a8b8;text-decoration:none;font-size:.9em;
+  padding:8px 16px;border-radius:10px;
+  background:rgba(255,255,255,.05);
+  transition:all .2s;
+}
+.back:hover{background:rgba(255,255,255,.1);color:#fff}
+h2{
+  color:#00ccff;font-size:1em;font-weight:600;
+  margin:22px 0 12px;letter-spacing:1px;
+  text-transform:uppercase;opacity:.85;
+}
+.card{
+  background:linear-gradient(145deg,rgba(26,26,34,.7),rgba(15,15,25,.7));
+  padding:16px 20px;border-radius:14px;margin-bottom:12px;
+  border:1px solid rgba(255,255,255,.06);
+  border-left:3px solid rgba(255,102,179,.4);
+  backdrop-filter:blur(10px);
+}
+.ok{border-left-color:#00ff88}
+.err{border-left-color:#ff3355}
+.warn{border-left-color:#ffaa00}
+.k{color:#888;font-size:.85em;font-family:'JetBrains Mono',monospace}
+.stats{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+  gap:12px;margin-bottom:20px;
+}
+.stat{
+  background:linear-gradient(145deg,rgba(26,26,34,.8),rgba(15,15,25,.8));
+  padding:18px 12px;border-radius:14px;text-align:center;
+  border:1px solid rgba(255,255,255,.06);
+  transition:all .3s;
+}
+.stat:hover{
+  transform:translateY(-3px);
+  border-color:rgba(255,102,179,.3);
+}
+.stat b{
+  display:block;font-size:1.5em;font-weight:700;margin-bottom:4px;
+  background:linear-gradient(135deg,#ff66b3,#ff3388);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;
+}
+.stat span{color:#888;font-size:.75em;text-transform:uppercase;letter-spacing:.5px}
+pre{
+  background:#050510;padding:14px;border-radius:10px;
+  color:#0f0;white-space:pre-wrap;word-break:break-word;
+  font-family:'JetBrains Mono',monospace;font-size:.75em;
+  overflow-x:auto;border:1px solid rgba(0,255,136,.15);
+  max-height:500px;overflow-y:auto;
+}
+button{
+  background:linear-gradient(135deg,#ff66b3,#ff3388);border:0;
+  padding:11px 20px;border-radius:10px;font-weight:600;
+  cursor:pointer;margin:5px 6px 5px 0;color:#fff;
+  font-family:'Poppins',sans-serif;font-size:.85em;
+  transition:all .25s;box-shadow:0 4px 15px rgba(255,102,179,.3);
+}
+button:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(255,102,179,.5)}
+button.green{background:linear-gradient(135deg,#00cc66,#009944);
+             box-shadow:0 4px 15px rgba(0,204,102,.3)}
+button.green:hover{box-shadow:0 6px 20px rgba(0,204,102,.5)}
+button.red{background:linear-gradient(135deg,#ff3355,#cc2244);
+           box-shadow:0 4px 15px rgba(255,51,85,.3)}
+button.blue{background:linear-gradient(135deg,#00aaff,#0066cc);
+            box-shadow:0 4px 15px rgba(0,170,255,.3)}
+input{
+  padding:10px 14px;background:#050510;color:#fff;
+  border:1px solid rgba(255,102,179,.2);
+  border-radius:10px;font-family:'JetBrains Mono',monospace;
+  width:250px;font-size:.9em;
+}
+input:focus{outline:none;border-color:#ff66b3;box-shadow:0 0 0 3px rgba(255,102,179,.1)}
+.status-badge{
+  display:inline-block;padding:4px 12px;border-radius:20px;
+  font-weight:700;font-size:.75em;letter-spacing:.5px;
+}
+.s-ok{background:rgba(0,255,136,.15);color:#00ff88;border:1px solid rgba(0,255,136,.3)}
+.s-err{background:rgba(255,51,85,.15);color:#ff6688;border:1px solid rgba(255,51,85,.3)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:600px){.grid2{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔧 Dashboard</h1>
+    <a class="back" href="/">← Home</a>
+  </header>
+
+  <h2>📊 Live Stats</h2>
+  <div class="stats" id="stats">Loading...</div>
+
+  <h2>⚙️ Configuration</h2>
+  <div id="config">Loading...</div>
+
+  <h2>🧪 Quick Actions</h2>
+  <div class="card">
+    <button class="blue" onclick="checkToken()">🔑 Token</button>
+    <button class="blue" onclick="checkSubs()">📡 Subs</button>
+    <button class="red" onclick="subscribeNow()">🔗 Subscribe</button>
+    <button class="green" onclick="testAI()">🤖 AI Test</button>
+    <button class="green" onclick="testSheets()">📊 Sheets</button>
+    <button class="green" onclick="testUsers()">👥 Users Tab</button>
+  </div>
+
+  <h2>📤 Send Test</h2>
+  <div class="card">
+    <div class="row">
+      <label class="k">PSID:</label>
+      <input id="psid" placeholder="28800396259624299">
+    </div>
+    <button class="green" onclick="testSend()">📨 Send Message</button>
+    <button class="red" onclick="clearMemory()">🧹 Clear Memory</button>
+  </div>
+
+  <h2>🌐 Webhook Log (<span id="logcount">0</span>)</h2>
+  <div id="log">—</div>
+
+  <h2>📤 Output</h2>
+  <pre id="output">Click any button to see output</pre>
+</div>
+
+<script>
+async function api(u, m='GET'){
+  try{
+    const r = await fetch(u, {method:m});
+    const t = await r.text();
+    try{ return JSON.parse(t);} catch(e){ return t;}
+  }catch(e){ return {error:e.toString()};}
+}
+function out(d){
+  document.getElementById('output').textContent =
+    typeof d === 'string' ? d : JSON.stringify(d, null, 2);
+}
+async function loadStats(){
+  const d = await api('/debug/stats');
+  let h = '';
+  h += stat(d.uptime_h, 'Uptime');
+  h += stat(d.messages_received, 'Messages');
+  h += stat(d.messages_sent, 'Sent');
+  h += stat(d.send_fail, 'SendFail');
+  h += stat(d.ai_calls, 'AI');
+  h += stat(d.bin_gen, 'Bin');
+  h += stat(d.scrapes, 'Scrape');
+  h += stat(d.tempmail, 'Mail');
+  h += stat(d.memory_users, 'Memory');
+  document.getElementById('stats').innerHTML = h;
+}
+function stat(v, l){ return '<div class="stat"><b>'+v+'</b><span>'+l+'</span></div>'; }
+async function loadConfig(){
+  const d = await api('/debug/info');
+  let h = '';
+  h += card('Page Token', d.page_token_set, 'len='+d.page_token_len);
+  h += card('OpenRouter', d.openrouter_key_set, 'len='+d.openrouter_key_len);
+  h += card('Sheets', d.sheets_ready, d.sheets_ready?'Ready':'Disconnected');
+  h += card('SSL Mode', true, 'Smart (APIs=secure, scrape=bypass)');
+  h += card('Model', true, d.model_default);
+  document.getElementById('config').innerHTML = h;
+}
+function card(t, ok, d){
+  const c = ok?'ok':'err';
+  const b = ok?'<span class="status-badge s-ok">OK</span>':'<span class="status-badge s-err">MISS</span>';
+  return '<div class="card '+c+'"><b>'+t+'</b> '+b+'<br><span class="k">'+d+'</span></div>';
+}
+async function checkToken(){ out('...'); const d = await api('/debug/token'); out(d);
+  alert(d.data && d.data.name ? '✅ '+d.data.name : '❌ Invalid');}
+async function checkSubs(){ out('...'); const d = await api('/debug/subscriptions'); out(d);
+  alert(d.data && d.data.length ? '✅ '+d.data.map(x=>x.name).join(',') : '❌');}
+async function subscribeNow(){ out('...'); const d = await api('/debug/subscribe','POST'); out(d);
+  alert(d.data && d.data.success ? '✅ Subscribed!' : '❌ Fail');}
+async function testAI(){ out('...'); const d = await api('/test-ai?q=হ্যালো'); out(d);
+  alert(d.reply && !d.reply.includes('❌') ? '✅ '+d.reply.slice(0,150) : '❌ '+d.reply);}
+async function testSheets(){ out('...'); const d = await api('/debug/sheets-test'); out(d);
+  alert(d.ok ? '✅ Sheets connected' : '❌ '+JSON.stringify(d));}
+async function testUsers(){ out('...'); const d = await api('/debug/sheets-users-test'); out(d);
+  alert(d.ok ? '✅ Users tab: '+d.total_rows+' rows' : '❌');}
+async function testSend(){
+  const p = document.getElementById('psid').value.trim();
+  if(!p){alert('PSID দাও');return;}
+  out('...'); const d = await api('/test-send?psid='+encodeURIComponent(p)); out(d);
+  alert(d.sent ? '✅ Sent!' : '❌ Fail');}
+async function clearMemory(){
+  const p = document.getElementById('psid').value.trim();
+  if(!p){alert('PSID দাও');return;}
+  const d = await api('/debug/memory/clear?psid='+encodeURIComponent(p),'POST');
+  out(d); alert('✅ Cleared');}
+async function loadLog(){
+  const d = await api('/debug/log');
+  document.getElementById('logcount').textContent = d.count;
+  if(!d.events || !d.events.length){
+    document.getElementById('log').innerHTML = '<div class="card"><i>No events yet</i></div>';
+    return;
+  }
+  let h = '';
+  d.events.slice().reverse().forEach(e => {
+    const c = e.kind==='error'?'err':(e.kind==='send_fail'?'err':(e.kind==='send'?'warn':'ok'));
+    h += '<div class="card '+c+'"><b>['+e.time+'] '+e.kind+'</b>';
+    h += '<pre>'+JSON.stringify(e.data,null,2).replace(/</g,'&lt;')+'</pre></div>';
+  });
+  document.getElementById('log').innerHTML = h;
+}
+loadStats(); loadConfig(); loadLog();
+setInterval(()=>{loadStats();loadLog();}, 5000);
+</script>
+</body></html>"""
+
+@app.route("/", methods=["GET"])
+def home(): return Response(HOME_HTML, mimetype="text/html")
 
 @app.route("/health")
 def health():
@@ -708,7 +1025,14 @@ def health():
         "openrouter_set": bool(OPENROUTER_API_KEY.startswith("sk-or-")),
         "sheets": bool(_sheet_doc),
         "model_default": MODEL_DEFAULT,
-        "ssl_mode": "smart (apis=True, scrape=False)",
+        "ssl_mode": "smart",
+        "env": {
+            "VERIFY_TOKEN": bool(os.getenv("VERIFY_TOKEN")),
+            "PAGE_ACCESS_TOKEN": bool(os.getenv("PAGE_ACCESS_TOKEN")),
+            "OPENROUTER_API_KEY": bool(os.getenv("OPENROUTER_API_KEY")),
+            "SHEETS_CREDS_JSON": bool(os.getenv("SHEETS_CREDS_JSON")),
+            "SHEETS_ID": bool(os.getenv("SHEETS_ID")),
+        },
         "stats": STATS,
     }), 200
 
@@ -755,98 +1079,8 @@ h2{color:#00ccff;margin-top:30px;font-size:18px}
 <h2>6. Contact</h2><p>Via Facebook Page.</p>
 <div class="f">&copy; 2026 Maria AI Bot</div></div></body></html>""", mimetype="text/html")
 
-# ==================== DEBUG ====================
 @app.route("/debug")
-def debug_page():
-    return Response("""<!DOCTYPE html><html><head><title>Debug v11</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-body{margin:0;padding:20px;background:#0d0d0d;color:#e0e0e0;font-family:monospace;font-size:14px}
-h1{color:#ff66b3;font-size:20px}
-h2{color:#00ccff;font-size:16px;margin-top:25px;border-bottom:1px solid #333;padding-bottom:5px}
-.card{background:#1a1a1a;padding:15px;border-radius:8px;margin:10px 0;border-left:3px solid #333}
-.ok{border-left-color:#00ff88}.err{border-left-color:#ff3355}.warn{border-left-color:#ffaa00}.k{color:#888}
-pre{background:#000;padding:10px;border-radius:5px;overflow-x:auto;color:#0f0;white-space:pre-wrap;word-break:break-word;font-size:12px}
-button{background:#ff66b3;border:0;padding:10px 20px;border-radius:5px;font-weight:bold;cursor:pointer;margin:5px 5px 5px 0;color:#fff}
-button:hover{background:#ff3388}
-button.green{background:#00cc66}button.red{background:#ff3355}
-input{padding:8px;background:#000;color:#fff;border:1px solid #333;border-radius:5px;font-family:monospace;width:250px}
-a{color:#00ccff}
-.status{display:inline-block;padding:3px 10px;border-radius:12px;font-weight:bold;font-size:12px}
-.s-ok{background:#004422;color:#00ff88}.s-err{background:#441122;color:#ff6688}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
-.stat{background:#1a1a1a;padding:15px;border-radius:8px;text-align:center}
-.stat b{color:#ff66b3;font-size:22px;display:block}
-.stat span{color:#888;font-size:12px}
-</style></head><body>
-<h1>🔧 Debug v11</h1>
-<h2>Stats</h2><div class="stats" id="stats">...</div>
-<h2>Config</h2><div id="config">...</div>
-<h2>Actions</h2>
-<div class="card">
-  <button class="green" onclick="checkToken()">Token</button>
-  <button class="green" onclick="checkSubs()">Subs</button>
-  <button class="red" onclick="subscribeNow()">Subscribe</button>
-  <button class="green" onclick="testAI()">AI</button>
-  <button class="green" onclick="testSheets()">Sheets</button>
-  <button class="green" onclick="testUsers()">Users Sheet</button>
-</div>
-<div class="card">
-  <label>PSID:</label><br>
-  <input id="psid" placeholder="1234...">
-  <button class="green" onclick="testSend()">Send</button>
-  <button class="red" onclick="clearMemory()">Clear Mem</button>
-</div>
-<h2>Log (<span id="logcount">0</span>)</h2>
-<div id="log">—</div>
-<h2>Output</h2><pre id="output">—</pre>
-<script>
-async function api(u, m='GET'){try{const r=await fetch(u,{method:m});const t=await r.text();
-  try{return JSON.parse(t)}catch(e){return t}}catch(e){return{error:e.toString()}}}
-function out(d){document.getElementById('output').textContent=
-  typeof d==='string'?d:JSON.stringify(d,null,2)}
-async function loadStats(){const d=await api('/debug/stats');
-  let h='';h+='<div class="stat"><b>'+d.uptime_h+'</b><span>Uptime</span></div>';
-  h+='<div class="stat"><b>'+d.messages_received+'</b><span>Msg</span></div>';
-  h+='<div class="stat"><b>'+d.send_fail+'</b><span>SendFail</span></div>';
-  h+='<div class="stat"><b>'+d.ai_calls+'</b><span>AI</span></div>';
-  h+='<div class="stat"><b>'+d.bin_gen+'</b><span>Bin</span></div>';
-  h+='<div class="stat"><b>'+d.scrapes+'</b><span>Scrape</span></div>';
-  h+='<div class="stat"><b>'+d.tempmail+'</b><span>Mail</span></div>';
-  h+='<div class="stat"><b>'+d.memory_users+'</b><span>Memory</span></div>';
-  document.getElementById('stats').innerHTML=h}
-async function loadConfig(){const d=await api('/debug/info');let h='';
-  h+=card('Page Token',d.page_token_set,'len='+d.page_token_len);
-  h+=card('OpenRouter',d.openrouter_key_set,'len='+d.openrouter_key_len);
-  h+=card('Sheets',d.sheets_ready,d.sheets_ready?'Ready':'No');
-  h+=card('SSL',true,'Smart Mode');
-  document.getElementById('config').innerHTML=h}
-function card(t,ok,d){const c=ok?'ok':'err';const b=ok?'<span class="status s-ok">OK</span>':'<span class="status s-err">MISS</span>';
-  return '<div class="card '+c+'"><b>'+t+'</b> '+b+'<br><span class="k">'+d+'</span></div>'}
-async function checkToken(){const d=await api('/debug/token');out(d);
-  alert(d.data&&d.data.name?'✅ '+d.data.name:'❌')}
-async function checkSubs(){const d=await api('/debug/subscriptions');out(d);
-  alert(d.data&&d.data.length?'✅ '+d.data.map(x=>x.name).join(','):'❌')}
-async function subscribeNow(){const d=await api('/debug/subscribe','POST');out(d);
-  alert(d.data&&d.data.success?'✅':'❌')}
-async function testAI(){const d=await api('/test-ai?q=হ্যালো');out(d);
-  alert(d.reply&&!d.reply.includes('❌')?'✅ '+d.reply.slice(0,100):'❌')}
-async function testSheets(){const d=await api('/debug/sheets-test');out(d);alert(JSON.stringify(d))}
-async function testUsers(){const d=await api('/debug/sheets-users-test');out(d);alert(JSON.stringify(d).slice(0,300))}
-async function testSend(){const p=document.getElementById('psid').value.trim();if(!p){alert('PSID');return}
-  const d=await api('/test-send?psid='+encodeURIComponent(p));out(d);alert(d.sent?'✅':'❌')}
-async function clearMemory(){const p=document.getElementById('psid').value.trim();if(!p){alert('PSID');return}
-  const d=await api('/debug/memory/clear?psid='+encodeURIComponent(p),'POST');out(d);alert('✅')}
-async function loadLog(){const d=await api('/debug/log');
-  document.getElementById('logcount').textContent=d.count;
-  if(!d.events||!d.events.length){document.getElementById('log').innerHTML='<div class="card"><i>No events</i></div>';return}
-  let h='';d.events.slice().reverse().forEach(e=>{
-    const c=e.kind==='error'?'err':(e.kind==='send'?'warn':'ok');
-    h+='<div class="card '+c+'"><b>['+e.time+'] '+e.kind+'</b><pre>'+JSON.stringify(e.data,null,2).replace(/</g,'&lt;')+'</pre></div>'});
-  document.getElementById('log').innerHTML=h}
-loadStats();loadConfig();loadLog();
-setInterval(()=>{loadStats();loadLog()},5000);
-</script></body></html>""", mimetype="text/html")
+def debug_page(): return Response(DEBUG_HTML, mimetype="text/html")
 
 @app.route("/debug/info")
 def dbg_info():
@@ -859,6 +1093,12 @@ def dbg_info():
         "sheets_ready": bool(_sheet_doc),
         "ssl_mode": "smart",
         "memory_users": len(MEMORY),
+        "env_vars": {
+            "PAGE_ACCESS_TOKEN": bool(os.getenv("PAGE_ACCESS_TOKEN")),
+            "OPENROUTER_API_KEY": bool(os.getenv("OPENROUTER_API_KEY")),
+            "SHEETS_CREDS_JSON": bool(os.getenv("SHEETS_CREDS_JSON")),
+            "SHEETS_ID": bool(os.getenv("SHEETS_ID")),
+        },
     })
 
 @app.route("/debug/stats")
@@ -921,7 +1161,6 @@ def dbg_sheets_users_test():
 
 @app.route("/debug/last-send-error")
 def dbg_last_send_err():
-    """সর্বশেষ send fail এর ডিটেইল।"""
     fails = [e for e in WEBHOOK_LOG if e["kind"] == "send_fail"]
     return jsonify({"count": len(fails), "errors": fails[-5:]}), 200
 
@@ -930,8 +1169,7 @@ def dbg_log():
     return jsonify({"count": len(WEBHOOK_LOG), "events": WEBHOOK_LOG})
 
 @app.route("/debug/log/clear", methods=["POST"])
-def dbg_log_clear():
-    WEBHOOK_LOG.clear(); return jsonify({"ok": True})
+def dbg_log_clear(): WEBHOOK_LOG.clear(); return jsonify({"ok": True})
 
 @app.route("/debug/memory/clear", methods=["POST"])
 def dbg_mem_clear():
@@ -984,8 +1222,7 @@ def webhook():
                 log_event("user_msg", {"from": sender_id, "text": user_text[:200]})
 
                 try:
-                    _sheet_upsert_user(
-                        sender_id, name="",
+                    _sheet_upsert_user(sender_id, name="",
                         joined=datetime.now().isoformat(),
                         last_seen=datetime.now().isoformat(),
                         uses=STATS["messages_received"],
@@ -1345,11 +1582,10 @@ def ask_ai(psid, user_message):
     STATS["ai_errors"] += 1
     return f"❌ AI সমস্যা ({last_err}) 💕"
 
-# ==================== FACEBOOK SEND (with debug) ====================
+# ==================== FACEBOOK SEND ====================
 def send_message(recipient_id, message_text):
     if not len(PAGE_ACCESS_TOKEN) > 50:
-        log.error("PAGE_ACCESS_TOKEN invalid")
-        return False
+        log.error("PAGE_ACCESS_TOKEN invalid"); return False
     chunks = [message_text[i:i+1900] for i in range(0, len(message_text), 1900)]
     url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/messages"
     success = True
@@ -1371,8 +1607,7 @@ def send_message(recipient_id, message_text):
                 log.error("Body: %s", r.text[:500])
                 log.error("═" * 60)
                 log_event("send_fail", {"status": r.status_code,
-                                        "to": recipient_id,
-                                        "body": r.text[:300]})
+                                        "to": recipient_id, "body": r.text[:300]})
         except Exception as e:
             success = False
             STATS["send_fail"] += 1
@@ -1408,12 +1643,12 @@ def test_send():
 # ==================== MAIN ====================
 def main():
     print("=" * 60)
-    print("💕 MARIA BOT v11 — SSL Smart + Send Debug")
+    print("💕 MARIA BOT v12 — Railway + Pretty UI")
     print("=" * 60)
     print(f"Page:      {'✅' if len(PAGE_ACCESS_TOKEN) > 50 else '❌'}")
     print(f"OpenRouter:{'✅' if OPENROUTER_API_KEY.startswith('sk-or-') else '❌'}")
-    print(f"Sheets:    {'✅' if SHEETS_ID else '⚠️'}")
-    print(f"SSL mode:  Smart (APIs secure, scrape bypass)")
+    print(f"Sheets:    {'✅' if SHEETS_ID else '⚠️'} | creds_env={'✅' if SHEETS_CREDS_JSON else '❌'}")
+    print(f"Port:      {PORT}")
     print("=" * 60)
     os.makedirs("downloads", exist_ok=True)
     os.makedirs("db", exist_ok=True)
