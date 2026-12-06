@@ -94,7 +94,7 @@ RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
 # ==================== ADMIN ====================
 ADMIN_USER_IDS_RAW = os.getenv(
     "ADMIN_USER_IDS",
-    "40394069433574974"
+    "1093793063713219"
 )
 ADMIN_USER_IDS = set(
     x.strip() for x in ADMIN_USER_IDS_RAW.split(",") if x.strip()
