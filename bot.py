@@ -87,7 +87,7 @@ MODEL_ALLOWED = {
     "gemini":   "google/gemini-flash-1.5",
 }
 REASONING_ENABLED = True
-GRAPH_API_VERSION = "v21.0"
+GRAPH_API_VERSION = "v27.0"
 PORT = int(os.getenv("PORT", "8080"))
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
 
